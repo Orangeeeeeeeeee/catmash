@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>CatMash icon concept A</title>
+  <defs>
+    <linearGradient id="bg" x1="0.12" y1="0.06" x2="0.88" y2="0.96">
+      <stop offset="0" stop-color="#8AD9FF"/>
+      <stop offset="0.55" stop-color="#4AA5F2"/>
+      <stop offset="1" stop-color="#2E74D8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.32" cy="0.22" r="0.72">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.36"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="topGloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="catShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#062A55" flood-opacity="0.32"/>
+    </filter>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <clipPath id="card">
+      <rect width="1024" height="1024" rx="228" ry="228"/>
+    </clipPath>
+    <clipPath id="headClip">
+      <ellipse cx="512" cy="535" rx="260" ry="230"/>
+      <path d="M 318 392 Q 276 290 292 190 Q 300 165 322 176 Q 390 220 470 300 Q 392 302 332 360 Z"/>
+      <path d="M 706 392 Q 748 290 732 190 Q 724 165 702 176 Q 634 220 554 300 Q 632 302 692 360 Z"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <circle cx="290" cy="230" r="520" fill="url(#glow)"/>
+    <circle cx="848" cy="190" r="236" fill="#FFFFFF" opacity="0.10"/>
+    <circle cx="142" cy="862" r="286" fill="#0B3D7A" opacity="0.10"/>
+    <circle cx="900" cy="770" r="110" fill="#0B3D7A" opacity="0.06999999999999999"/>
+    <rect width="1024" height="430" fill="url(#topGloss)"/>
+    <path d="M 86 318 C 235 148 394 104 512 104 C 630 104 789 148 938 318"
+      fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"
+      stroke-dasharray="0.1 34" opacity="0.42"/>
+    <circle cx="248" cy="148" r="8" fill="#FFFFFF" opacity="0.62"/>
+<circle cx="782" cy="414" r="6" fill="#FFFFFF" opacity="0.55"/>
+<circle cx="148" cy="668" r="7" fill="#FFFFFF" opacity="0.58"/>
+<circle cx="902" cy="650" r="7" fill="#FFFFFF" opacity="0.58"/>
+    <g transform="translate(180 272) scale(1.02)" opacity="0.5364">
+    <path d="M0 -12 C2 -4 4 -2 12 0 C4 2 2 4 0 12 C-2 4 -4 2 -12 0 C-4 -2 -2 -4 0 -12 Z" fill="#FFFFFF"/>
+  </g>
+<g transform="translate(812 270) scale(0.82)" opacity="0.486">
+    <path d="M0 -12 C2 -4 4 -2 12 0 C4 2 2 4 0 12 C-2 4 -4 2 -12 0 C-4 -2 -2 -4 0 -12 Z" fill="#FFFFFF"/>
+  </g>
+<g transform="translate(858 154) scale(0.52)" opacity="0.4356">
+    <path d="M0 -12 C2 -4 4 -2 12 0 C4 2 2 4 0 12 C-2 4 -4 2 -12 0 C-4 -2 -2 -4 0 -12 Z" fill="#FFFFFF"/>
+  </g>
+<g transform="translate(132 512) scale(0.55)" opacity="0.4104">
+    <path d="M0 -12 C2 -4 4 -2 12 0 C4 2 2 4 0 12 C-2 4 -4 2 -12 0 C-4 -2 -2 -4 0 -12 Z" fill="#FFFFFF"/>
+  </g>
+<g transform="translate(850 548) scale(0.72)" opacity="0.4104">
+    <path d="M0 -12 C2 -4 4 -2 12 0 C4 2 2 4 0 12 C-2 4 -4 2 -12 0 C-4 -2 -2 -4 0 -12 Z" fill="#FFFFFF"/>
+  </g>
+
+    <g filter="url(#catShadow)">
+      <!-- tail -->
+      <path d="M 662 890 C 758 934 874 876 862 780 C 854 725 822 698 796 706"
+        fill="none" stroke="#F6A85B" stroke-width="80" stroke-linecap="round"/>
+
+      <!-- body -->
+      <ellipse cx="512" cy="850" rx="204" ry="150" fill="#F6A85B"/>
+      <ellipse cx="512" cy="886" rx="132" ry="114" fill="#FFF4E4"/>
+
+      <!-- paws -->
+      <ellipse cx="430" cy="928" rx="53" ry="35" fill="#FFF4E4"/>
+      <ellipse cx="594" cy="928" rx="53" ry="35" fill="#FFF4E4"/>
+      <g fill="none" stroke="#63372E" stroke-width="6" stroke-linecap="round" opacity="0.28">
+        <path d="M 414 922 V 944"/>
+        <path d="M 430 920 V 947"/>
+        <path d="M 446 922 V 944"/>
+        <path d="M 578 922 V 944"/>
+        <path d="M 594 920 V 947"/>
+        <path d="M 610 922 V 944"/>
+      </g>
+
+      <!-- collar -->
+      <path d="M 326 770 Q 512 846 698 770" fill="none" stroke="#184B9E"
+        stroke-width="54" stroke-linecap="round"/>
+      <path d="M 326 770 Q 512 846 698 770" fill="none" stroke="#2B6FD8"
+        stroke-width="40" stroke-linecap="round"/>
+      <circle cx="512" cy="826" r="29" fill="#FFD166" stroke="#D99C2B" stroke-width="5"/>
+      <path d="M 497 815 Q 512 805 527 815" fill="none" stroke="#D99C2B"
+        stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+      <circle cx="502" cy="817" r="6" fill="#FFFFFF" opacity="0.55"/>
+
+      <!-- head base -->
+      <path d="M 318 392 Q 276 290 292 190 Q 300 165 322 176 Q 390 220 470 300 Q 392 302 332 360 Z" fill="#F6A85B"/>
+      <path d="M 706 392 Q 748 290 732 190 Q 724 165 702 176 Q 634 220 554 300 Q 632 302 692 360 Z" fill="#F6A85B"/>
+      <ellipse cx="512" cy="535" rx="260" ry="230" fill="#F6A85B"/>
+
+      <!-- tabby stripes (clipped to head; stays off ears) -->
+      <g clip-path="url(#headClip)" fill="none" stroke="#E3873A"
+        stroke-width="28" stroke-linecap="round" opacity="0.88">
+        <path d="M 512 330 L 512 410"/>
+        <path d="M 466 334 L 438 410"/>
+        <path d="M 558 334 L 586 410"/>
+      </g>
+
+      <!-- inner ears -->
+      <path d="M 340 366 Q 308 288 319 222 Q 326 203 342 212 Q 388 248 436 300 Q 380 310 340 366 Z" fill="#FFB8C8"/>
+      <path d="M 684 366 Q 716 288 705 222 Q 698 203 682 212 Q 636 248 588 300 Q 644 310 684 366 Z" fill="#FFB8C8"/>
+
+      <!-- muzzle and blush -->
+      <ellipse cx="512" cy="652" rx="154" ry="106" fill="#FFF4E4"/>
+      <g filter="url(#soft)">
+        <ellipse cx="303" cy="660" rx="45" ry="27" fill="#FF7F9F" opacity="0.48"/>
+        <ellipse cx="721" cy="660" rx="45" ry="27" fill="#FF7F9F" opacity="0.48"/>
+      </g>
+
+      <!-- eyes -->
+      
+      <ellipse cx="410" cy="520" rx="54" ry="68" fill="#26314B"/>
+      
+      <circle cx="393" cy="496" r="17" fill="#FFFFFF" opacity="0.95"/>
+      <circle cx="427" cy="544" r="8" fill="#FFFFFF" opacity="0.90"/>
+    
+
+      <ellipse cx="614" cy="520" rx="54" ry="68" fill="#26314B"/>
+      
+      <circle cx="597" cy="496" r="17" fill="#FFFFFF" opacity="0.95"/>
+      <circle cx="631" cy="544" r="8" fill="#FFFFFF" opacity="0.90"/>
+    
+
+      <!-- nose, tongue, mouth -->
+      <path d="M 484 612 Q 512 598 540 612 Q 540 630 512 644 Q 484 630 484 612 Z" fill="#F17392"/>
+      <ellipse cx="512" cy="672" rx="14" ry="9" fill="#FF8CA3" opacity="0.95"/>
+      <g fill="none" stroke="#63372E" stroke-width="8" stroke-linecap="round">
+        <path d="M 512 644 L 512 660"/>
+        <path d="M 512 660 Q 494 682 468 664"/>
+        <path d="M 512 660 Q 530 682 556 664"/>
+      </g>
+      <ellipse cx="503" cy="607" rx="7" ry="4" fill="#FFFFFF" opacity="0.42"/>
+
+      <!-- whiskers -->
+      <g fill="none" stroke="#FFF4E4" stroke-width="9" stroke-linecap="round"
+        opacity="0.92">
+        <path d="M 292 640 Q 225 622 168 610"/>
+        <path d="M 290 680 Q 220 680 160 684"/>
+        <path d="M 296 716 Q 232 735 178 760"/>
+        <path d="M 732 640 Q 799 622 856 610"/>
+        <path d="M 734 680 Q 804 680 864 684"/>
+        <path d="M 728 716 Q 792 735 846 760"/>
+      </g>
+    </g>
+  </g>
+</svg>

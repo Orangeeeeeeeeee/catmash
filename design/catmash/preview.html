@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1600, initial-scale=1">
+  <title>CatMash Icon Concepts</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 1600px; height: 1240px; overflow: hidden; }
+    body {
+      font-family: "DejaVu Sans", "Droid Sans Fallback", sans-serif;
+      color: #3B2B24;
+      background:
+        radial-gradient(circle at 9% 5%, rgba(116, 181, 255, .36), transparent 34%),
+        radial-gradient(circle at 93% 9%, rgba(255, 169, 130, .32), transparent 31%),
+        linear-gradient(180deg, #FFF9F1 0%, #FBF3EA 100%);
+    }
+    .sheet {
+      width: 1600px; height: 1240px; padding: 50px 70px 34px;
+      position: relative; overflow: hidden;
+    }
+    .sheet::before, .sheet::after {
+      content: ""; position: absolute; border-radius: 50%; pointer-events: none;
+    }
+    .sheet::before {
+      width: 330px; height: 330px; right: -150px; top: 410px;
+      background: radial-gradient(circle, rgba(255, 166, 128, .18), transparent 70%);
+    }
+    .sheet::after {
+      width: 380px; height: 380px; left: -190px; bottom: 70px;
+      background: radial-gradient(circle, rgba(92, 158, 239, .16), transparent 70%);
+    }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-size: 14px; font-weight: 700; letter-spacing: .18em;
+      color: #8C6E58; text-transform: uppercase;
+    }
+    .eyebrow-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: linear-gradient(135deg, #4AA5F2, #FFA06F);
+      box-shadow: 0 0 0 5px rgba(255, 255, 255, .7);
+    }
+    h1 {
+      margin: 12px 0 8px;
+      font-size: 58px; line-height: 1.04; letter-spacing: -1.2px;
+      color: #30231E; font-weight: 800;
+    }
+    h1 .thin { color: #B07048; }
+    .header-copy {
+      margin: 0; max-width: 1220px;
+      font-size: 19px; line-height: 1.55; color: #7B6658;
+    }
+    .cards {
+      display: flex; gap: 44px; margin-top: 28px;
+      align-items: stretch;
+    }
+    .card {
+      position: relative; flex: 1; min-width: 0;
+      padding: 28px 36px 32px; border-radius: 40px;
+      background: linear-gradient(165deg, rgba(255,255,255,.96), rgba(252,249,245,.83));
+      border: 1px solid rgba(255, 255, 255, .9);
+      box-shadow: 0 28px 64px rgba(87, 56, 34, .12), inset 0 1px 0 rgba(255,255,255,.9);
+      overflow: hidden;
+    }
+    .card-a { background: linear-gradient(165deg, rgba(255,255,255,.97), rgba(240, 248, 255, .86)); }
+    .card-b { background: linear-gradient(165deg, rgba(255,255,255,.97), rgba(255, 245, 237, .86)); }
+    .card::after {
+      content: ""; position: absolute; width: 280px; height: 280px;
+      right: -130px; top: -150px; border-radius: 50%; pointer-events: none;
+    }
+    .card-a::after { background: radial-gradient(circle, rgba(78, 161, 244, .20), transparent 68%); }
+    .card-b::after { background: radial-gradient(circle, rgba(255, 149, 111, .22), transparent 68%); }
+    .card-top { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex; align-items: center; height: 30px; padding: 0 14px;
+      border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: .06em;
+    }
+    .pill-a { background: #E9F4FF; color: #2069B7; }
+    .pill-b { background: #FFEDE3; color: #B65A35; }
+    .pill-rec { background: #FFE7C7; color: #A6621E; }
+    .pill-alt { background: #F1ECE7; color: #887262; }
+    .card h2 {
+      margin: 14px 0 5px; font-size: 38px; line-height: 1.15; letter-spacing: -.2px;
+      font-weight: 800; color: #32241E;
+    }
+    .lead {
+      margin: 0; min-height: 52px; max-width: 520px;
+      font-size: 17px; line-height: 1.5; color: #806B5D;
+    }
+    .icon-stage {
+      display: flex; justify-content: center; align-items: center;
+      margin-top: 14px; height: 430px;
+    }
+    .icon-stage img {
+      display: block; width: 430px; height: 430px;
+      border-radius: 22.5%;
+      filter: drop-shadow(0 24px 24px rgba(61, 36, 21, .20));
+    }
+    .app-name {
+      text-align: center; margin-top: 7px;
+      font-size: 25px; font-weight: 800; letter-spacing: .2px; color: #34251F;
+    }
+    .size-row {
+      display: flex; justify-content: center; align-items: flex-end; gap: 30px;
+      margin-top: 8px;
+    }
+    .size-item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .size-item img { display: block; border-radius: 22.5%; filter: drop-shadow(0 7px 8px rgba(61,36,21,.16)); }
+    .size-item span { font-size: 12px; color: #A28D7E; letter-spacing: .06em; }
+    .swatch-row {
+      display: flex; justify-content: center; align-items: center; gap: 11px;
+      margin-top: 20px;
+    }
+    .swatch-title {
+      font-size: 12px; letter-spacing: .1em; color: #A28D7E;
+      font-weight: 700; margin-right: 4px;
+    }
+    .swatch {
+      width: 27px; height: 27px; border-radius: 50%;
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,.76), 0 4px 8px rgba(65,41,27,.10);
+    }
+    .footer-note {
+      position: absolute; left: 0; right: 0; bottom: 24px; text-align: center;
+      font-size: 14px; color: #A28D7E; letter-spacing: .02em;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="eyebrow"><span class="eyebrow-dot"></span> CatMash · APP ICON</div>
+    <h1>CatMash <span class="thin">图标提案</span></h1>
+    <p class="header-copy">两个方向先看感觉：一只更清爽的橘猫，一只更俏皮的双色猫。确认后我会换成正式 Android 图标，并把多级页面统一成这套猫系 UI。</p>
+    <div class="cards">
+      <article class="card card-a">
+        <div class="card-top">
+          <span class="pill pill-a">方案 A</span>
+          <span class="pill pill-rec">推荐</span>
+        </div>
+        <h2>晴空橘猫</h2>
+        <p class="lead">橘猫、晴空蓝与奶油色小铃铛，明亮、好认，适合做主图标。</p>
+        <div class="icon-stage">
+          <img src="./icon-a.svg" width="430" height="430" alt="晴空橘猫 图标">
+        </div>
+        <div class="app-name">CatMash</div>
+        <div class="size-row" aria-label="小尺寸图标预览">
+          <div class="size-item">
+            <img src="./icon-a.svg" width="104" height="104" alt="">
+            <span>104</span>
+          </div><div class="size-item">
+            <img src="./icon-a.svg" width="72" height="72" alt="">
+            <span>72</span>
+          </div><div class="size-item">
+            <img src="./icon-a.svg" width="48" height="48" alt="">
+            <span>48</span>
+          </div>
+        </div>
+        <div class="swatch-row">
+          <span class="swatch-title">UI 取色倾向</span>
+          <span class="swatch" title="天空蓝 #4AA5F2" style="background:#4AA5F2"></span><span class="swatch" title="奶油橘 #F6A85B" style="background:#F6A85B"></span><span class="swatch" title="奶油白 #FFF4E4" style="background:#FFF4E4"></span><span class="swatch" title="莓果粉 #F17392" style="background:#F17392"></span><span class="swatch" title="铃铛黄 #FFD166" style="background:#FFD166"></span><span class="swatch" title="深夜蓝 #184B9E" style="background:#184B9E"></span>
+        </div>
+      </article>
+<article class="card card-b">
+        <div class="card-top">
+          <span class="pill pill-b">方案 B</span>
+          <span class="pill pill-alt">备选</span>
+        </div>
+        <h2>蜜桃煤球</h2>
+        <p class="lead">蜜桃粉背景配深夜蓝猫，金色眼睛，个性更强、更俏皮。</p>
+        <div class="icon-stage">
+          <img src="./icon-b.svg" width="430" height="430" alt="蜜桃煤球 图标">
+        </div>
+        <div class="app-name">CatMash</div>
+        <div class="size-row" aria-label="小尺寸图标预览">
+          <div class="size-item">
+            <img src="./icon-b.svg" width="104" height="104" alt="">
+            <span>104</span>
+          </div><div class="size-item">
+            <img src="./icon-b.svg" width="72" height="72" alt="">
+            <span>72</span>
+          </div><div class="size-item">
+            <img src="./icon-b.svg" width="48" height="48" alt="">
+            <span>48</span>
+          </div>
+        </div>
+        <div class="swatch-row">
+          <span class="swatch-title">UI 取色倾向</span>
+          <span class="swatch" title="蜜桃粉 #FFB48E" style="background:#FFB48E"></span><span class="swatch" title="煤球蓝 #283552" style="background:#283552"></span><span class="swatch" title="奶油白 #FFF1DC" style="background:#FFF1DC"></span><span class="swatch" title="莓果粉 #FF8FA6" style="background:#FF8FA6"></span><span class="swatch" title="铃铛黄 #FFD166" style="background:#FFD166"></span><span class="swatch" title="湖水青 #2B7A8C" style="background:#2B7A8C"></span>
+        </div>
+      </article>
+    </div>
+    <div class="footer-note">图标为圆角矩形预览，已留出小尺寸安全区；确认方向后再做自适应图标分层。</div>
+  </div>
+</body>
+</html>

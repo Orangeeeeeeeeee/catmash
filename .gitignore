@@ -1,0 +1,37 @@
+# Build outputs & packaged releases (source-only repo)
+dist/
+*.apk
+*.aab
+*.exe
+*.dll
+*.zip
+*.tar.gz
+*.tgz
+
+# Gradle / Kotlin / Android build & IDE artifacts
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.iml
+*.hprof
+
+# Secrets, keys, credentials, local cookies & captures
+*.keystore
+*.jks
+*.key
+*.pem
+*.p12
+*.pass
+*.env
+*cookies*
+*.log
+
+# Real device/router screenshots (may show internal IPs or account info)
+docs/screenshots/
+design/catmash/*.png
+
+# OS files
+.DS_Store
+Thumbs.db

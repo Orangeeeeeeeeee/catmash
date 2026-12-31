@@ -1,0 +1,339 @@
+<%+header%>
+<link rel="stylesheet" href="/luci-static/resources/wvtun/wvtun.css?v=7">
+
+<div id="wvtun-app" class="wv-app"
+	data-token="<%=pcdata(wvtun_token or '')%>"
+	data-base="/cgi-bin/luci/admin/services/wvtun">
+
+	<svg class="wv-sprite" aria-hidden="true" focusable="false">
+		<symbol id="i-shield" viewBox="0 0 24 24">
+			<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+			<path d="m9 12 2 2 4-4"/>
+		</symbol>
+		<symbol id="i-router" viewBox="0 0 24 24">
+			<rect x="3" y="13" width="18" height="8" rx="2"/>
+			<path d="M7 17h.01M11 17h.01M7.5 9a5 5 0 0 1 9 0"/>
+		</symbol>
+		<symbol id="i-clock" viewBox="0 0 24 24">
+			<circle cx="12" cy="12" r="9"/>
+			<path d="M12 7v5l3.5 2"/>
+		</symbol>
+		<symbol id="i-devices" viewBox="0 0 24 24">
+			<rect x="4" y="2" width="16" height="20" rx="3"/>
+			<path d="M9 6h6M9 10h6M9 14h4"/>
+			<circle cx="12" cy="18" r="1"/>
+		</symbol>
+		<symbol id="i-activity" viewBox="0 0 24 24">
+			<path d="M3 12h4l2-7 4 14 2-7h6"/>
+		</symbol>
+		<symbol id="i-globe" viewBox="0 0 24 24">
+			<circle cx="12" cy="12" r="9"/>
+			<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+		</symbol>
+		<symbol id="i-route" viewBox="0 0 24 24">
+			<circle cx="6" cy="19" r="2.5"/>
+			<circle cx="18" cy="5" r="2.5"/>
+			<path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/>
+		</symbol>
+		<symbol id="i-copy" viewBox="0 0 24 24">
+			<rect x="9" y="9" width="11" height="11" rx="2"/>
+			<path d="M5 15V5a2 2 0 0 1 2-2h10"/>
+		</symbol>
+		<symbol id="i-refresh" viewBox="0 0 24 24">
+			<path d="M21 12a9 9 0 0 0-15-6.7L3 8"/>
+			<path d="M3 3v5h5"/>
+			<path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/>
+			<path d="M21 21v-5h-5"/>
+		</symbol>
+		<symbol id="i-check" viewBox="0 0 24 24">
+			<path d="m5 12 4.5 4.5L19 7"/>
+		</symbol>
+		<symbol id="i-x" viewBox="0 0 24 24">
+			<path d="M6 6l12 12M18 6 6 18"/>
+		</symbol>
+		<symbol id="i-x-circle" viewBox="0 0 24 24">
+			<circle cx="12" cy="12" r="9"/>
+			<path d="m9 9 6 6M15 9l-6 6"/>
+		</symbol>
+		<symbol id="i-chevron-right" viewBox="0 0 24 24">
+			<path d="m9 6 6 6-6 6"/>
+		</symbol>
+		<symbol id="i-eye" viewBox="0 0 24 24">
+			<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
+			<circle cx="12" cy="12" r="2.5"/>
+		</symbol>
+		<symbol id="i-eye-off" viewBox="0 0 24 24">
+			<path d="M3 3l18 18"/>
+			<path d="M10.6 6.2A10.8 10.8 0 0 1 12 6c6.5 0 10 6 10 6a17.6 17.6 0 0 1-3 3.7"/>
+			<path d="M6.2 6.7C3.6 8.4 2 12 2 12s3.5 6 10 6a10 10 0 0 0 4-.8"/>
+			<path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>
+		</symbol>
+		<symbol id="i-alert" viewBox="0 0 24 24">
+			<path d="M12 3 2.5 20h19L12 3Z"/>
+			<path d="M12 9v5M12 17.5h.01"/>
+		</symbol>
+		<symbol id="i-info" viewBox="0 0 24 24">
+			<circle cx="12" cy="12" r="9"/>
+			<path d="M12 11v5M12 8h.01"/>
+		</symbol>
+		<symbol id="i-check-circle" viewBox="0 0 24 24">
+			<circle cx="12" cy="12" r="9"/>
+			<path d="m8.5 12 2.5 2.5 4.5-5"/>
+		</symbol>
+		<symbol id="i-key" viewBox="0 0 24 24">
+			<circle cx="8" cy="15" r="4"/>
+			<path d="m11 12 8-8M16 7l3 3M14 9l2 2"/>
+		</symbol>
+		<symbol id="i-wifi" viewBox="0 0 24 24">
+			<path d="M5 12.5a10 10 0 0 1 14 0M8 16a5.5 5.5 0 0 1 8 0"/>
+			<circle cx="12" cy="19.5" r=".8"/>
+		</symbol>
+		<symbol id="i-trash" viewBox="0 0 24 24">
+			<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/>
+		</symbol>
+	</svg>
+
+	<div class="wv-shell">
+		<header class="wv-topbar">
+			<div class="wv-brand">
+				<div class="wv-brand-mark" aria-hidden="true">
+					<svg class="wv-icon" aria-hidden="true"><use href="#i-shield"/></svg>
+				</div>
+				<div class="wv-brand-copy">
+					<p class="wv-eyebrow">CatMash 控制台 · OpenWrt</p>
+					<h1>WebVPN 组网</h1>
+					<p class="wv-brand-sub">设备审批、令牌管理与隧道策略下发</p>
+				</div>
+			</div>
+			<div class="wv-topbar-actions">
+				<div class="wv-gw-pill" id="wv-gw-pill" role="status" aria-live="polite">
+					<span class="wv-dot is-muted" id="wv-gw-dot"></span>
+					<span id="wv-gw-pill-text">正在读取网关状态…</span>
+				</div>
+				<button class="wv-btn wv-btn-ghost" id="wv-refresh" type="button">
+					<svg class="wv-icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+					<span>刷新状态</span>
+				</button>
+			</div>
+		</header>
+
+		<div class="wv-error" id="wv-error" role="alert" hidden>
+			<svg class="wv-icon" aria-hidden="true"><use href="#i-alert"/></svg>
+			<div class="wv-error-body">
+				<strong id="wv-error-title">无法读取组网状态</strong>
+				<span id="wv-error-message"></span>
+			</div>
+			<button class="wv-btn wv-btn-small wv-btn-ghost" id="wv-error-retry" type="button">重试</button>
+		</div>
+
+		<section class="wv-card wv-status-card" aria-labelledby="wv-status-title">
+			<div class="wv-card-head">
+				<div class="wv-card-title-wrap">
+					<div class="wv-card-icon is-blue"><svg class="wv-icon" aria-hidden="true"><use href="#i-activity"/></svg></div>
+					<div>
+						<h2 id="wv-status-title">运行状态</h2>
+						<p class="wv-card-sub">网关进程、隧道网段、策略版本与设备数量。</p>
+					</div>
+				</div>
+			</div>
+			<div class="wv-status-grid">
+				<div class="wv-stat">
+					<div class="wv-stat-label">网关服务</div>
+					<div class="wv-stat-value" id="wv-stat-gateway">—</div>
+					<div class="wv-stat-sub" id="wv-stat-gateway-sub">OpenWrt 隧道服务</div>
+				</div>
+				<div class="wv-stat">
+					<div class="wv-stat-label">隧道网段</div>
+					<div class="wv-stat-value wv-stat-value-small wv-mono" id="wv-stat-tunnel">—</div>
+					<div class="wv-stat-sub">TUN 地址与掩码</div>
+				</div>
+				<div class="wv-stat">
+					<div class="wv-stat-label">策略版本</div>
+					<div class="wv-stat-value" id="wv-stat-policy-version">—</div>
+					<div class="wv-stat-sub">客户端连接时下发</div>
+				</div>
+				<div class="wv-stat">
+					<div class="wv-stat-label">已配对设备</div>
+					<div class="wv-stat-value" id="wv-stat-clients">—</div>
+					<div class="wv-stat-sub">每台设备独立令牌</div>
+				</div>
+				<div class="wv-stat">
+					<div class="wv-stat-label">待审批</div>
+					<div class="wv-stat-value" id="wv-stat-pending">—</div>
+					<div class="wv-stat-sub">新设备会出现在这里</div>
+				</div>
+				<div class="wv-stat">
+					<div class="wv-stat-label">WAN 入口</div>
+					<div class="wv-stat-value wv-stat-value-small" id="wv-stat-wan">—</div>
+					<div class="wv-stat-sub" id="wv-stat-port">—</div>
+				</div>
+			</div>
+		</section>
+
+		<div class="wv-columns">
+			<section class="wv-card wv-card-pending" aria-labelledby="wv-pending-title">
+				<div class="wv-card-head">
+					<div class="wv-card-title-wrap">
+						<div class="wv-card-icon is-amber"><svg class="wv-icon" aria-hidden="true"><use href="#i-clock"/></svg></div>
+						<div>
+							<h2 id="wv-pending-title">待审批设备</h2>
+							<p class="wv-card-sub">设备在客户端发起配对后，等待管理员批准。</p>
+						</div>
+					</div>
+					<span class="wv-count is-amber" id="wv-pending-count" aria-label="待审批数量">—</span>
+				</div>
+				<div class="wv-list" id="wv-pending">
+					<div class="wv-skeleton-row">
+						<span class="wv-skeleton wv-skeleton-avatar"></span>
+						<div class="wv-skeleton-stack">
+							<span class="wv-skeleton" style="width: 42%"></span>
+							<span class="wv-skeleton" style="width: 68%"></span>
+						</div>
+						<span class="wv-skeleton wv-skeleton-btn"></span>
+					</div>
+				</div>
+			</section>
+
+			<section class="wv-card wv-card-clients" aria-labelledby="wv-clients-title">
+				<div class="wv-card-head">
+					<div class="wv-card-title-wrap">
+						<div class="wv-card-icon is-green"><svg class="wv-icon" aria-hidden="true"><use href="#i-shield"/></svg></div>
+						<div>
+							<h2 id="wv-clients-title">已批准设备</h2>
+							<p class="wv-card-sub">虚拟 IP 由网关在连接时下发，令牌只通过可信渠道交给设备。</p>
+						</div>
+					</div>
+					<span class="wv-count is-green" id="wv-clients-count" aria-label="已配对数量">—</span>
+				</div>
+				<div class="wv-list" id="wv-clients">
+					<div class="wv-skeleton-row">
+						<span class="wv-skeleton wv-skeleton-avatar"></span>
+						<div class="wv-skeleton-stack">
+							<span class="wv-skeleton" style="width: 34%"></span>
+							<span class="wv-skeleton" style="width: 62%"></span>
+						</div>
+						<span class="wv-skeleton wv-skeleton-btn"></span>
+					</div>
+				</div>
+			</section>
+		</div>
+
+		<section class="wv-card wv-policy" id="wv-policy-card" aria-labelledby="wv-policy-title">
+			<div class="wv-card-head">
+				<div class="wv-card-title-wrap">
+					<div class="wv-card-icon is-blue"><svg class="wv-icon" aria-hidden="true"><use href="#i-route"/></svg></div>
+					<div>
+						<h2 id="wv-policy-title">策略编辑</h2>
+						<p class="wv-card-sub">由路由器统一下发给客户端，保存后客户端重新连接时生效。</p>
+					</div>
+				</div>
+				<span class="wv-count is-blue" id="wv-policy-version" aria-label="策略版本">—</span>
+			</div>
+
+			<div class="wv-policy-empty" id="wv-policy-empty" hidden>
+				<svg class="wv-icon" aria-hidden="true"><use href="#i-info"/></svg>
+				<div>
+					<strong>尚未配置隧道策略</strong>
+					<p>请至少填写一条路由网段并保存。未配置时，客户端不会获得下发的路由与 DNS。</p>
+				</div>
+			</div>
+
+			<form class="wv-policy-form" id="wv-policy-form" novalidate autocomplete="off">
+				<div class="wv-policy-grid">
+					<div class="wv-field">
+						<label for="wv-policy-routes">路由网段 <span class="wv-field-req">必填 · 每行一个</span></label>
+						<textarea id="wv-policy-routes" name="routes" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="10.0.1.0/24&#10;192.168.1.100/32" aria-describedby="wv-policy-routes-hint"></textarea>
+						<p class="wv-field-hint" id="wv-policy-routes-hint">IPv4 CIDR，至少 1 条；不允许 0.0.0.0/0，不能重复。</p>
+					</div>
+					<div class="wv-field">
+						<label for="wv-policy-dns">DNS 服务器 <span class="wv-field-optional">可留空 · 每行一个</span></label>
+						<textarea id="wv-policy-dns" name="dns" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="10.0.0.1" aria-describedby="wv-policy-dns-hint"></textarea>
+						<p class="wv-field-hint" id="wv-policy-dns-hint">每行一个 IPv4 地址；留空表示不向客户端下发 DNS。</p>
+					</div>
+					<div class="wv-field">
+						<label for="wv-policy-mtu">MTU</label>
+						<input id="wv-policy-mtu" name="mtu" type="number" inputmode="numeric" min="576" max="9000" step="1" placeholder="1400" autocomplete="off" aria-describedby="wv-policy-mtu-hint">
+						<p class="wv-field-hint" id="wv-policy-mtu-hint">576–9000 之间的整数。</p>
+					</div>
+				</div>
+
+				<div class="wv-policy-notes">
+					<p>保存后，客户端重新连接时生效；客户端只在下一次连接时拉取一次策略，不会轮询。</p>
+					<p>客户端不保留本地回退路由，仅缓存上次下发的策略。</p>
+					<p>网段不要包含 WebVPN 自身入口（如 10.0.2.0/24）以及当前终端所在的家庭网段，否则可能造成连接回环。</p>
+				</div>
+
+				<div class="wv-policy-actions">
+					<button class="wv-btn wv-btn-primary" id="wv-policy-save" type="submit" disabled>
+						<svg class="wv-icon" aria-hidden="true"><use href="#i-check"/></svg>
+						<span>保存策略</span>
+					</button>
+					<button class="wv-btn wv-btn-ghost" id="wv-policy-reset" type="button" disabled>放弃更改</button>
+					<p class="wv-policy-status" id="wv-policy-status" role="status" aria-live="polite">正在读取当前策略…</p>
+				</div>
+			</form>
+		</section>
+
+		<section class="wv-card wv-guide" aria-labelledby="wv-guide-title">
+			<div class="wv-card-head">
+				<div class="wv-card-title-wrap">
+					<div class="wv-card-icon is-blue"><svg class="wv-icon" aria-hidden="true"><use href="#i-info"/></svg></div>
+					<div>
+						<h2 id="wv-guide-title">如何接入</h2>
+						<p class="wv-card-sub">三步完成一台新设备的配对。</p>
+					</div>
+				</div>
+			</div>
+			<ol class="wv-steps">
+				<li class="wv-step">
+					<span class="wv-step-num">1</span>
+					<div>
+						<strong>发起配对</strong>
+						<p>在手机或电脑客户端填写 WebVPN 账号并连接，客户端会自动提交设备 ID。</p>
+					</div>
+				</li>
+				<li class="wv-step">
+					<span class="wv-step-num">2</span>
+					<div>
+						<strong>管理员批准</strong>
+						<p>在“待审批设备”核对设备 ID，点击批准。系统会分配虚拟地址并生成访问令牌。</p>
+					</div>
+				</li>
+				<li class="wv-step">
+					<span class="wv-step-num">3</span>
+					<div>
+						<strong>自动完成连接</strong>
+						<p>客户端下一次轮询会拿到令牌，随后隧道自动建立，无需手动复制配置。</p>
+					</div>
+				</li>
+			</ol>
+		</section>
+
+		<footer class="wv-foot">
+			<span class="wv-foot-dot"></span>
+			<span id="wv-last-updated">正在读取状态…</span>
+			<span class="wv-foot-sep">·</span>
+			<span>每 5 秒自动刷新，离开页面或打开弹窗时暂停</span>
+		</footer>
+	</div>
+
+	<div class="wv-toast" id="wv-toast" role="status" aria-live="polite"></div>
+	<div class="wv-sr-only" id="wv-announcer" aria-live="polite"></div>
+
+	<div class="wv-modal" id="wv-modal" role="dialog" aria-modal="true" aria-labelledby="wv-modal-title" hidden>
+		<div class="wv-modal-backdrop" data-modal-dismiss></div>
+		<div class="wv-modal-card" role="document">
+			<div class="wv-modal-icon" id="wv-modal-icon" aria-hidden="true"></div>
+			<h2 class="wv-modal-title" id="wv-modal-title"></h2>
+			<div class="wv-modal-body" id="wv-modal-body"></div>
+			<div class="wv-modal-actions" id="wv-modal-actions"></div>
+		</div>
+	</div>
+
+	<noscript>
+		<div class="wv-noscript">此页面需要启用 JavaScript 才能加载设备状态。</div>
+	</noscript>
+</div>
+
+<script src="/luci-static/resources/wvtun/wvtun.js?v=9"></script>
+<%+footer%>

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>CatMash Flat Icon Concepts</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 1600px; height: 1220px; overflow: hidden; }
+    body {
+      font-family: "DejaVu Sans", "Droid Sans Fallback", sans-serif;
+      color: #1F2B4D;
+      background: #F8F3EB;
+    }
+    .sheet { width: 1600px; height: 1220px; padding: 50px 64px 30px; position: relative; overflow: hidden; }
+    .sheet::before, .sheet::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; z-index: -1; }
+    .sheet::before { width: 290px; height: 290px; left: -120px; top: -120px; background: #E8F0FA; }
+    .sheet::after { width: 340px; height: 340px; right: -160px; bottom: -120px; background: #FFE8D9; }
+    .kicker {
+      font-size: 14px; font-weight: 700; letter-spacing: .18em; color: #7A6A5E;
+      text-transform: uppercase; display: inline-flex; align-items: center; gap: 10px;
+    }
+    .kicker-dot { width: 10px; height: 10px; border-radius: 50%; background: #FF9E52; }
+    h1 {
+      margin: 10px 0 0; font-size: 62px; line-height: 1.05; letter-spacing: -1.2px;
+      font-weight: 800; color: #1F2B4D;
+    }
+    h1 span { color: #FF9E52; }
+    .header-copy {
+      margin: 9px 0 0; max-width: 1270px; font-size: 19px; line-height: 1.5;
+      color: #6E635B;
+    }
+    .cards { display: flex; gap: 36px; margin-top: 28px; align-items: stretch; }
+    .card {
+      flex: 1; min-width: 0; position: relative; overflow: hidden;
+      padding: 26px 32px 26px; border-radius: 36px; border: 2px solid transparent;
+    }
+    .card-01 { background: #E9F1FC; border-color: #D2E2F7; }
+    .card-02 { background: #FFE9D8; border-color: #F0CFB4; }
+    .card-top { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex; align-items: center; height: 29px; padding: 0 13px;
+      border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .07em;
+    }
+    .pill-01 { background: #1F2B4D; color: #FFF4E4; }
+    .pill-02 { background: #FF9E52; color: #FFF6EA; }
+    .pill-rec { background: #FFD166; color: #3B2A16; }
+    .pill-alt { background: #EADFD2; color: #7B6758; }
+    .card h2 { margin: 12px 0 0; font-size: 37px; line-height: 1.1; letter-spacing: -.2px; font-weight: 800; }
+    .tagline { margin: 5px 0 0; font-size: 15px; font-weight: 700; color: #FF8F3F; letter-spacing: .01em; }
+    .lead { margin: 7px 0 0; min-height: 50px; max-width: 560px; font-size: 16px; line-height: 1.5; color: #6E635B; }
+    .icon-stage { display: flex; justify-content: center; align-items: center; height: 430px; margin-top: 12px; }
+    .icon-stage img { display: block; width: 430px; height: 430px; border-radius: 22.5%; }
+    .app-name { text-align: center; margin-top: 3px; font-size: 25px; font-weight: 800; letter-spacing: .2px; color: #1F2B4D; }
+    .size-row { display: flex; justify-content: center; align-items: flex-end; gap: 27px; margin-top: 5px; }
+    .size-item { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .size-item img { display: block; border-radius: 22.5%; }
+    .size-item span { font-size: 12px; color: #8E7B6C; letter-spacing: .05em; }
+    .swatch-row { display: flex; justify-content: center; align-items: center; gap: 11px; margin-top: 15px; }
+    .swatch-title { font-size: 12px; font-weight: 700; letter-spacing: .1em; color: #8E7B6C; margin-right: 3px; }
+    .swatch { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,.65); }
+    .footer-note {
+      position: absolute; left: 0; right: 0; bottom: 22px; text-align: center;
+      font-size: 14px; color: #8E7B6C; letter-spacing: .01em;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="kicker"><span class="kicker-dot"></span> CatMash · Flat Icon</div>
+    <h1>CatMash <span>扁平图标</span></h1>
+    <p class="header-copy">参考 Clash 的小猫剪影语言，但保留 CatMash 自己的圆润坐姿、项圈铃铛、右侧翘尾和额头 M 纹。</p>
+    <div class="cards">
+      <article class="card card-01">
+        <div class="card-top">
+          <span class="pill pill-01">Flat 01</span>
+          <span class="pill pill-rec">推荐</span>
+        </div>
+        <h2>夜色橘猫</h2>
+        <p class="tagline">深蓝底 · 橘猫剪影</p>
+        <p class="lead">像 Clash 一样只用剪影说话，但换上 CatMash 的橘色、项圈铃铛和额头 M 纹。</p>
+        <div class="icon-stage">
+          <img src="./flat-01.svg" width="430" height="430" alt="夜色橘猫 图标">
+        </div>
+        <div class="app-name">CatMash</div>
+        <div class="size-row" aria-label="小尺寸图标预览">
+          <div class="size-item">
+            <img src="./flat-01.svg" width="104" height="104" alt="">
+            <span>104</span>
+          </div><div class="size-item">
+            <img src="./flat-01.svg" width="72" height="72" alt="">
+            <span>72</span>
+          </div><div class="size-item">
+            <img src="./flat-01.svg" width="48" height="48" alt="">
+            <span>48</span>
+          </div>
+        </div>
+        <div class="swatch-row">
+          <span class="swatch-title">图标取色</span>
+          <span class="swatch" title="深夜蓝 #1F2B4D" style="background:#1F2B4D"></span><span class="swatch" title="橘猫橘 #FFA24C" style="background:#FFA24C"></span><span class="swatch" title="奶油白 #FFF4E4" style="background:#FFF4E4"></span><span class="swatch" title="蜜桃耳 #FFD0A4" style="background:#FFD0A4"></span><span class="swatch" title="铃铛黄 #FFD166" style="background:#FFD166"></span>
+        </div>
+      </article>
+<article class="card card-02">
+        <div class="card-top">
+          <span class="pill pill-02">Flat 02</span>
+          <span class="pill pill-alt">备选</span>
+        </div>
+        <h2>奶油夜猫</h2>
+        <p class="tagline">奶油底 · 深夜蓝猫</p>
+        <p class="lead">把 CatMash 的浅色界面直接穿在猫身上，橘色项圈和 M 纹负责点亮。</p>
+        <div class="icon-stage">
+          <img src="./flat-02.svg" width="430" height="430" alt="奶油夜猫 图标">
+        </div>
+        <div class="app-name">CatMash</div>
+        <div class="size-row" aria-label="小尺寸图标预览">
+          <div class="size-item">
+            <img src="./flat-02.svg" width="104" height="104" alt="">
+            <span>104</span>
+          </div><div class="size-item">
+            <img src="./flat-02.svg" width="72" height="72" alt="">
+            <span>72</span>
+          </div><div class="size-item">
+            <img src="./flat-02.svg" width="48" height="48" alt="">
+            <span>48</span>
+          </div>
+        </div>
+        <div class="swatch-row">
+          <span class="swatch-title">图标取色</span>
+          <span class="swatch" title="奶油白 #FFF6EA" style="background:#FFF6EA"></span><span class="swatch" title="深夜蓝 #1F2B4D" style="background:#1F2B4D"></span><span class="swatch" title="橘子橙 #FF9E52" style="background:#FF9E52"></span><span class="swatch" title="蜜桃橙 #FF9E65" style="background:#FF9E65"></span><span class="swatch" title="铃铛黄 #FFD166" style="background:#FFD166"></span>
+        </div>
+      </article>
+    </div>
+    <div class="footer-note">纯色扁平稿，无渐变、无阴影；先看方向，确认后再按 Android 自适应图标规范分层导出。</div>
+  </div>
+</body>
+</html>

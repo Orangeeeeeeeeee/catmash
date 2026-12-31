@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1F2B4D</color>
+    <color name="window_background">#F6F5F2</color>
+    <color name="primary">#1F2B4D</color>
+    <color name="cta">#F9923B</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text_primary">#1F2B4D</color>
+    <color name="text_secondary">#626C7E</color>
+    <color name="bg">#F6F5F2</color>
+    <color name="accent">#F9923B</color>
+    <color name="success">#1D8A5B</color>
+    <color name="danger">#C13B33</color>
+</resources>
