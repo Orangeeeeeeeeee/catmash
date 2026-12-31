@@ -14,7 +14,7 @@ class TunnelPreparerPolicyTest {
     private val fetchedPolicy = TunnelPolicy(
         version = 2,
         routes = listOf("10.0.1.0/24"),
-        dns = listOf("10.0.0.1"),
+        dns = listOf("10.0.1.53"),
         mtu = 1400,
     )
     private val cachedPolicy = TunnelPolicy(

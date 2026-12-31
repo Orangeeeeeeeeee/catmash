@@ -46,6 +46,8 @@ func TestConfigRejectsInvalidValues(t *testing.T) {
 		"missing host":      func(c *Config) { c.GatewayHost = "" },
 		"gateway is client": func(c *Config) { c.VirtualIP = "10.200.0.2/24"; c.GatewayIP = "10.200.0.2" },
 		"bad virtual ip":    func(c *Config) { c.VirtualIP = "10.200.0.2" },
+		"network address":   func(c *Config) { c.VirtualIP = "10.200.0.0/24"; c.GatewayIP = "" },
+		"broadcast address": func(c *Config) { c.VirtualIP = "10.200.0.255/24"; c.GatewayIP = "" },
 		"bad token":         func(c *Config) { c.Token = "short" },
 	}
 	for name, mutate := range cases {

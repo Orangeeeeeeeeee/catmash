@@ -35,9 +35,10 @@ type uiFonts struct {
 }
 
 type uiState struct {
-	hwnd    uintptr
-	hwndLog uintptr
-	hwndBtn uintptr
+	hwnd       uintptr
+	hwndLog    uintptr
+	hwndBtn    uintptr
+	hwndConfig uintptr
 
 	dpi     int
 	clientW int
@@ -53,6 +54,8 @@ type uiState struct {
 
 	display    displayInfo
 	phase      int
+	notice     string
+	admin      bool
 	timerTicks int
 	logLines   []string
 	logShown   bool
@@ -87,6 +90,7 @@ func (u *uiState) init(hwnd uintptr) {
 	u.clientW = u.dp(860)
 	u.clientH = u.dp(600)
 	u.phase = currentPhase()
+	u.admin = currentAdmin
 	u.logLines = nil
 	u.logShown = false
 	u.timerTicks = 0
@@ -129,6 +133,9 @@ func (u *uiState) applyFonts() {
 	if u.hwndBtn != 0 {
 		sendMessage(u.hwndBtn, wmSetFont, u.fonts.button, 1)
 	}
+	if u.hwndConfig != 0 {
+		sendMessage(u.hwndConfig, wmSetFont, u.fonts.caption, 1)
+	}
 }
 
 func (u *uiState) releaseFonts() {
@@ -159,6 +166,8 @@ func (u *uiState) createChildren() {
 	u.hwndLog = createChildWindow(0, "EDIT", "", editStyle, 0, u.hwnd, hinst)
 	buttonStyle := uintptr(wsChild | wsVisible | wsTabStop | bsOwnerDraw)
 	u.hwndBtn = createChildWindow(0, "BUTTON", buttonLabelForPhase(u.phase), buttonStyle, idToggle, u.hwnd, hinst)
+	configStyle := uintptr(wsChild | wsVisible | wsTabStop | bsPushButton)
+	u.hwndConfig = createChildWindow(0, "BUTTON", "打开配置", configStyle, idConfigBtn, u.hwnd, hinst)
 }
 
 func createChildWindow(exStyle uintptr, class, text string, style uintptr, id uintptr, parent, hInst uintptr) uintptr {
@@ -186,6 +195,11 @@ func (u *uiState) relayout() {
 		w := maxInt(1, int(l.logBody.R-l.logBody.L))
 		h := maxInt(1, int(l.logBody.B-l.logBody.T))
 		procMoveWindow.Call(u.hwndLog, uintptr(l.logBody.L), uintptr(l.logBody.T), uintptr(w), uintptr(h), 1)
+	}
+	if u.hwndConfig != 0 {
+		w := maxInt(1, int(l.configBtn.R-l.configBtn.L))
+		h := maxInt(1, int(l.configBtn.B-l.configBtn.T))
+		procMoveWindow.Call(u.hwndConfig, uintptr(l.configBtn.L), uintptr(l.configBtn.T), uintptr(w), uintptr(h), 1)
 	}
 }
 
@@ -236,6 +250,9 @@ func (u *uiState) setPhase(phase int) {
 	if u.phase == phase {
 		return
 	}
+	if u.phase == statusConnecting && phase != statusConnecting {
+		u.notice = ""
+	}
 	u.phase = phase
 	if u.hwndBtn != 0 {
 		setWindowText(u.hwndBtn, buttonLabelForPhase(phase))
@@ -246,6 +263,11 @@ func (u *uiState) setPhase(phase int) {
 
 func (u *uiState) onTimer() {
 	if lines := gui.logs.take(); len(lines) > 0 {
+		for _, line := range lines {
+			if notice := interactiveNotice(line); notice != "" {
+				u.notice = notice
+			}
+		}
 		u.appendLogLines(lines)
 	}
 	u.setPhase(currentPhase())
@@ -372,7 +394,13 @@ func (u *uiState) draw(hdc uintptr) {
 	if u.phase == statusIdle && u.display.ConfigState == configInvalid {
 		summaryColor = rgb(0xC1, 0x3B, 0x33)
 	}
-	drawText(hdc, u.display.summary(u.phase), l.statusSummary, u.fonts.body, summaryColor,
+	summaryText := u.display.summary(u.phase)
+	if u.phase == statusConnecting && u.notice != "" {
+		summaryText = u.notice
+	} else if u.phase == statusIdle && !u.admin {
+		summaryText = summaryText + "（当前非管理员，创建 TUN 需要管理员权限）"
+	}
+	drawText(hdc, summaryText, l.statusSummary, u.fonts.body, summaryColor,
 		dtLeft|dtVCenter|dtSingleLine|dtNoPrefix|dtEndEllipsis)
 
 	// Connection info card.

@@ -248,6 +248,19 @@ func (c *Config) normalize(requireToken bool) error {
 	if bits != 32 || ones > 30 {
 		return errors.New("virtual_ip 的前缀长度需在 /0 到 /30 之间")
 	}
+	// Mirror the gateway's validation: a client address must be a usable host
+	// address inside the prefix, never the network or broadcast address.
+	networkIP := network.IP.To4()
+	broadcast := make(net.IP, 4)
+	for i := 0; i < 4; i++ {
+		broadcast[i] = networkIP[i] | ^network.Mask[i]
+	}
+	if vip4.Equal(networkIP) {
+		return errors.New("virtual_ip 不能是网段地址，请使用可用的主机地址")
+	}
+	if vip4.Equal(broadcast) {
+		return errors.New("virtual_ip 不能是广播地址，请使用可用的主机地址")
+	}
 	if c.GatewayIP == "" {
 		gw := make(net.IP, 4)
 		copy(gw, network.IP.To4())

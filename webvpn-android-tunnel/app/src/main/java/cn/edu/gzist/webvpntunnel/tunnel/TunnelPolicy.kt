@@ -45,11 +45,19 @@ data class TunnelPolicy(
                 throw TunnelPolicyException("隧道策略响应不是有效 JSON，可能 WebVPN 登录已失效")
             }
 
-            val version = readInt(root, "version")
-            if (version < 0) throw TunnelPolicyException("隧道策略字段 version 不能为负数：$version")
+            val rawVersion = readInt(root, "version")
+            if (rawVersion < 0) throw TunnelPolicyException("隧道策略字段 version 不能为负数：$rawVersion")
+            // Same rule as the Go gateway: version 0 (legacy or hand-edited
+            // policy) normalizes to version 1.
+            val version = if (rawVersion == 0) 1 else rawVersion
 
             val routes = parseRoutes(root)
             val dns = parseDns(root)
+            for (server in dns) {
+                if (routes.none { routeContainsIpv4(it, server) }) {
+                    throw TunnelPolicyException("隧道策略 DNS $server 不在路由网段内，已拒绝")
+                }
+            }
             val mtu = readInt(root, "mtu")
             if (mtu !in MIN_MTU..MAX_MTU) {
                 throw TunnelPolicyException("隧道策略 MTU 超出范围（$MIN_MTU–$MAX_MTU）：$mtu")
@@ -114,11 +122,14 @@ data class TunnelPolicy(
                 }
                 val raw = array.opt(i) as? String
                     ?: throw TunnelPolicyException("隧道策略 routes 包含非字符串条目")
-                val canonical = canonicalCidr(raw)
-                if (!seen.add(canonical)) {
-                    throw TunnelPolicyException("隧道策略包含重复路由：$canonical")
+                val cidr = parseCidr(raw)
+                if (overlapsReserved(cidr.network, cidr.prefix)) {
+                    throw TunnelPolicyException("隧道策略路由包含保留网段：${cidr.text}")
                 }
-                routes.add(canonical)
+                if (!seen.add(cidr.text)) {
+                    throw TunnelPolicyException("隧道策略包含重复路由：${cidr.text}")
+                }
+                routes.add(cidr.text)
             }
             return routes
         }
@@ -153,7 +164,49 @@ data class TunnelPolicy(
             return dns
         }
 
-        private fun canonicalCidr(rawValue: String): String {
+        private data class Cidr(val text: String, val network: Long, val prefix: Int)
+
+        private val RESERVED_NETWORKS = listOf(
+            0x00000000L to 8, // "this network"
+            0x7F000000L to 8, // loopback
+            0xA9FE0000L to 16, // link-local
+            0xE0000000L to 4, // multicast
+            0xF0000000L to 4, // reserved / broadcast
+        )
+
+        private fun overlapsReserved(network: Long, prefix: Int): Boolean {
+            for ((reservedNetwork, reservedPrefix) in RESERVED_NETWORKS) {
+                val minPrefix = minOf(prefix, reservedPrefix)
+                val mask = if (minPrefix == 0) {
+                    0L
+                } else {
+                    (0xFFFFFFFFL shl (32 - minPrefix)) and 0xFFFFFFFFL
+                }
+                if ((network and mask) == (reservedNetwork and mask)) return true
+            }
+            return false
+        }
+
+        private fun ipv4ToLong(canonical: String): Long {
+            val octets = canonical.split(".").map { it.toInt() }
+            return (octets[0].toLong() shl 24) or
+                (octets[1].toLong() shl 16) or
+                (octets[2].toLong() shl 8) or
+                octets[3].toLong()
+        }
+
+        private fun routeContainsIpv4(canonicalRoute: String, canonicalIp: String): Boolean {
+            val parts = canonicalRoute.split("/")
+            val prefix = parts[1].toInt()
+            val mask = if (prefix == 32) {
+                0xFFFFFFFFL
+            } else {
+                (0xFFFFFFFFL shl (32 - prefix)) and 0xFFFFFFFFL
+            }
+            return (ipv4ToLong(parts[0]) and mask) == (ipv4ToLong(canonicalIp) and mask)
+        }
+
+        private fun parseCidr(rawValue: String): Cidr {
             val raw = rawValue.trim()
             val parts = raw.split("/")
             if (parts.size != 2) {
@@ -178,7 +231,7 @@ data class TunnelPolicy(
             val mask = if (prefix == 32) 0xFFFFFFFFL else (0xFFFFFFFFL shl (32 - prefix)) and 0xFFFFFFFFL
             val net = value and mask
             val normalized = "${(net shr 24) and 0xFF}.${(net shr 16) and 0xFF}.${(net shr 8) and 0xFF}.${net and 0xFF}"
-            return "$normalized/$prefix"
+            return Cidr("$normalized/$prefix", net, prefix)
         }
 
         fun canonicalIpv4(value: String): String? {

@@ -1,5 +1,7 @@
 # GZIST WebVPN Android（开发说明）
 
+> **已归档（2026-12-31）**：本目录仅保留历史代码与说明，不再分发 APK、不再维护，也不参与当前发布与测试矩阵。需要 WebVPN 组网请使用 [webvpn-android-tunnel](../webvpn-android-tunnel/README.md)（当前 v1.9.0，协议 v2）。下面的构建/测试说明仅适用于历史代码。
+
 这是 `WebVPN组网` 工作区里的 Android 工程，包名 `cn.edu.gzist.webvpn`。功能说明、协议解析、测试结果和限制请先看上级目录的 [README.md](../README.md)。
 
 ## 环境要求

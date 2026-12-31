@@ -1,0 +1,65 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+STOP=10
+USE_PROCD=1
+
+CONF=/etc/wvtun/gateway.json
+BIN=/usr/bin/wvtun-gateway
+LOCK=/etc/wvtun/.wvtun.lock
+
+start_service() {
+	[ -x "$BIN" ] || {
+		echo "wvtun: missing executable $BIN" >&2
+		return 1
+	}
+	[ -r "$CONF" ] || {
+		echo "wvtun: missing config $CONF" >&2
+		return 1
+	}
+
+	# Best-effort JSON sanity check (OpenWrt ships jsonfilter).
+	if command -v jsonfilter >/dev/null 2>&1; then
+		jsonfilter -q -i "$CONF" -e '@.listen' >/dev/null 2>&1 || {
+			echo "wvtun: invalid gateway.json" >&2
+			return 1
+		}
+	fi
+
+	# Prepare TUN device node if the kernel module is available.
+	mkdir -p /dev/net
+	[ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200 2>/dev/null
+	(modprobe tun 2>/dev/null || true)
+
+	# Enable IPv4 forwarding for tunnel traffic.
+	sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1
+
+	# Best-effort NAT for the configured tunnel subnet. Source address is taken
+	# from gateway.json; no WAN port is opened by this script.
+	local tun_addr net
+	tun_addr=$(jsonfilter -e '@.tun_addr' < "$CONF" 2>/dev/null)
+	[ -z "$tun_addr" ] && tun_addr=$(sed -n 's/.*"tun_addr"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CONF" | head -n 1)
+	net="$tun_addr"
+	if [ -n "$net" ] && command -v iptables >/dev/null 2>&1; then
+		iptables -t nat -C POSTROUTING -s "$net" -j MASQUERADE 2>/dev/null || \
+			iptables -t nat -A POSTROUTING -s "$net" -j MASQUERADE 2>/dev/null || true
+	fi
+
+	procd_open_instance
+	procd_set_param command "$BIN" -config "$CONF"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stderr 1
+	procd_set_param stdout 1
+	procd_set_param pidfile /var/run/wvtun-gateway.pid
+	procd_close_instance
+}
+
+stop_service() {
+	# procd stops the instance; best-effort cleanup is intentionally minimal.
+	:
+}
+
+reload_service() {
+	stop
+	start
+}

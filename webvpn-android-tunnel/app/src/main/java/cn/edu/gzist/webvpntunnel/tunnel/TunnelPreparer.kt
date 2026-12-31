@@ -114,32 +114,59 @@ object TunnelPreparer {
         fetchPolicy: suspend () -> TunnelPolicy,
         policyCache: TunnelPolicyCache?,
         onStatus: (String) -> Unit,
+        retryDelaysMs: List<Long> = listOf(500L, 1_000L, 2_000L),
+        delay: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     ): PolicyResolution {
-        try {
-            val policy = fetchPolicy()
-            // Persisting a successfully fetched policy is best effort: a
-            // storage failure must not block an otherwise valid connection.
-            runCatching { policyCache?.savePolicy(policy) }
-            return PolicyResolution(policy = policy, fromCache = false, warning = null)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: TunnelPolicyUnauthorizedException) {
-            // Do not fall back to a cached policy when the gateway explicitly
-            // rejected our token (device removed or revoked).
-            throw IllegalStateException(e.message ?: "设备认证失败，请重新配对")
-        } catch (e: Exception) {
-            val detail = e.message?.takeIf { it.isNotBlank() } ?: "未知错误"
-            val cached = policyCache?.loadPolicy()
-            if (cached != null) {
-                val warning = "策略拉取失败，沿用上次下发配置（版本 ${cached.version}）"
-                onStatus("$warning：$detail")
-                return PolicyResolution(
-                    policy = cached,
-                    fromCache = true,
-                    warning = "$warning：$detail",
-                )
+        var lastRetryable: TunnelPolicyRetryableException? = null
+        for (attempt in 0..retryDelaysMs.size) {
+            try {
+                val policy = fetchPolicy()
+                // Persisting a successfully fetched policy is best effort: a
+                // storage failure must not block an otherwise valid connection.
+                runCatching { policyCache?.savePolicy(policy) }
+                return PolicyResolution(policy = policy, fromCache = false, warning = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TunnelPolicyUnauthorizedException) {
+                // Do not fall back to a cached policy when the gateway explicitly
+                // rejected our token (device removed or revoked), and do not
+                // retry: 401 is permanent until the device is paired again.
+                throw IllegalStateException(e.message ?: "设备认证失败，请重新配对")
+            } catch (e: TunnelPolicyRetryableException) {
+                lastRetryable = e
+                if (attempt < retryDelaysMs.size) {
+                    onStatus("策略拉取失败，正在重试：${e.message ?: "网络错误"}")
+                    val retryAfterMs = e.retryAfterSeconds?.let { minOf(it * 1000L, 5_000L) } ?: 0L
+                    delay(maxOf(retryDelaysMs[attempt], retryAfterMs))
+                    continue
+                }
+            } catch (e: Exception) {
+                return fallbackPolicy(e, policyCache, onStatus)
             }
-            throw IllegalStateException("路由器尚未下发隧道策略，无法获取策略：$detail")
         }
+        return fallbackPolicy(
+            lastRetryable ?: TunnelPolicyRetryableException("策略拉取失败"),
+            policyCache,
+            onStatus,
+        )
+    }
+
+    private suspend fun fallbackPolicy(
+        e: Exception,
+        policyCache: TunnelPolicyCache?,
+        onStatus: (String) -> Unit,
+    ): PolicyResolution {
+        val detail = e.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+        val cached = policyCache?.loadPolicy()
+        if (cached != null) {
+            val warning = "策略拉取失败，沿用上次下发配置（版本 ${cached.version}）"
+            onStatus("$warning：$detail")
+            return PolicyResolution(
+                policy = cached,
+                fromCache = true,
+                warning = "$warning：$detail",
+            )
+        }
+        throw IllegalStateException("路由器尚未下发隧道策略，无法获取策略：$detail")
     }
 }

@@ -6,7 +6,6 @@ import cn.edu.gzist.webvpntunnel.data.WebVpnClient
 import cn.edu.gzist.webvpntunnel.data.WebVpnCrypto
 import java.io.IOException
 import java.net.URLEncoder
-import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -22,16 +21,9 @@ data class GatewayStatus(
 sealed interface TokenVerifyResult {
     data class Valid(val policy: TunnelPolicy) : TokenVerifyResult
     data class Unauthorized(val message: String) : TokenVerifyResult
+    data class Retryable(val message: String) : TokenVerifyResult
     data class Failed(val message: String) : TokenVerifyResult
 }
-
-data class PairStatusResult(
-    val approved: Boolean = false,
-    val token: String = "",
-    val virtualIp: String = "",
-    val error: String? = null,
-    val message: String? = null,
-)
 
 /**
  * One WebVPN authenticated session used to prepare a pairing request.
@@ -41,17 +33,15 @@ data class PairStatusResult(
  * is therefore used for the login page, the session check and every gateway
  * call.
  */
-class WebVpnGatewaySession(val baseUrlText: String) {
+class WebVpnGatewaySession(
+    val baseUrlText: String,
+    var pairCode: String = newPairCode(),
+) {
     private val base = baseUrlText.toHttpUrlOrNull()
         ?: throw IllegalArgumentException("WebVPN 地址格式不正确")
     val client = WebVpnClient(base)
     private val gatewayHttp = WebVpnClient.gatewayHttpClient(client.cookieJar)
     private var loginPage: LoginPage? = null
-    private val pairCode: String = run {
-        val bytes = ByteArray(32)
-        SecureRandom().nextBytes(bytes)
-        GatewaySigner.hex(bytes)
-    }
 
     suspend fun ensureLoginPage(force: Boolean = false): LoginPage {
         if (!force) loginPage?.let { return it }
@@ -123,6 +113,8 @@ class WebVpnGatewaySession(val baseUrlText: String) {
         TokenVerifyResult.Valid(policy)
     } catch (e: TunnelPolicyUnauthorizedException) {
         TokenVerifyResult.Unauthorized(e.message ?: "令牌已失效")
+    } catch (e: TunnelPolicyRetryableException) {
+        TokenVerifyResult.Retryable(e.message ?: "校验访问令牌失败，稍后重试")
     } catch (e: Exception) {
         TokenVerifyResult.Failed(e.message ?: "校验访问令牌失败，请稍后重试")
     }
@@ -142,43 +134,19 @@ class WebVpnGatewaySession(val baseUrlText: String) {
                 .get()
                 .build()
             gatewayHttp.newCall(request).execute().use { response ->
-                if (response.code in 300..399) {
-                    return@withContext PairStatusResult(
-                        error = "路由器网关不可达（WebVPN 返回 ${response.code}）",
-                    )
-                }
                 val body = response.body?.string().orEmpty()
-                if (response.code == 409) {
-                    val msg = runCatching { JSONObject(body).optString("message") }.getOrNull()
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "该设备已完成配对；如需重新领取令牌，请在路由器上删除该设备后重新配对"
-                    return@withContext PairStatusResult(error = msg)
-                }
-                if (!response.isSuccessful) {
-                    return@withContext PairStatusResult(error = "路由器返回 HTTP ${response.code}")
-                }
-                val json = JSONObject(body)
-                if (json.optBoolean("approved", false)) {
-                    val rawVip = json.optString("virtual_ip")
-                    val normalizedVip = if (rawVip.isNotBlank()) {
-                        normalizeVirtualIp(rawVip)
-                            ?: return@withContext PairStatusResult(error = "路由器返回的虚拟 IP 无效：$rawVip")
-                    } else {
-                        ""
-                    }
-                    PairStatusResult(
-                        approved = true,
-                        token = json.optString("token"),
-                        virtualIp = normalizedVip,
-                    )
-                } else {
-                    PairStatusResult(approved = false)
-                }
+                parsePairStatusResponse(
+                    code = response.code,
+                    body = body,
+                    retryAfterHeader = response.header("Retry-After"),
+                )
             }
         } catch (e: IOException) {
-            PairStatusResult(error = "查询审批状态失败：${e.message ?: e.javaClass.simpleName}")
+            PairStatusResult.Retryable(
+                message = "查询审批状态失败：${e.message ?: e.javaClass.simpleName}",
+            )
         } catch (e: org.json.JSONException) {
-            PairStatusResult(error = "路由器审批响应格式异常")
+            PairStatusResult.Failed(message = "路由器审批响应格式异常")
         }
     }
 

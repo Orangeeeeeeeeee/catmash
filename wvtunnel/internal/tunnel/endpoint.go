@@ -20,6 +20,11 @@ import (
 // credentials (HTTP 401), signaling callers to stop reconnecting.
 var ErrUnauthorized = errors.New("设备认证失败（可能已被路由器删除或令牌已失效），请重新配对")
 
+// ErrRateLimited is returned for HTTP 429 from the gateway (for example the
+// per-client replay quota). It is retryable: callers must keep retrying with
+// backoff instead of treating it like ErrUnauthorized and permanently stopping.
+var ErrRateLimited = errors.New("网关限流（HTTP 429），请稍后重试")
+
 // Connection is the subset of websocket.Conn used by the tunnel client.
 type Connection interface {
 	ReadMessage() (int, []byte, error)
@@ -118,10 +123,23 @@ func (e *GatewayEndpoint) Dial(ctx context.Context) (Connection, error) {
 			if resp.StatusCode == http.StatusUnauthorized {
 				return nil, fmt.Errorf("%w（HTTP 401）: %s", ErrUnauthorized, text)
 			}
+			if resp.StatusCode == http.StatusTooManyRequests {
+				return nil, fmt.Errorf("%w（WebSocket 握手 HTTP 429，Retry-After: %s）", ErrRateLimited, retryAfterText(resp))
+			}
 			return nil, fmt.Errorf("连接网关 WebSocket 失败（HTTP %d）: %s", resp.StatusCode, text)
 		}
 		return nil, fmt.Errorf("连接网关 WebSocket 失败: %w", err)
 	}
 	conn.SetReadLimit(wsMaxMessageBytes)
 	return conn, nil
+}
+
+func retryAfterText(resp *http.Response) string {
+	if resp == nil {
+		return ""
+	}
+	if v := strings.TrimSpace(resp.Header.Get("Retry-After")); v != "" {
+		return v
+	}
+	return "未提供"
 }

@@ -3,7 +3,7 @@ package tunnel
 import "time"
 
 const (
-	ProtocolVersion = 1
+	ProtocolVersion = 2
 	PathWebSocket   = "/wv/ws"
 	PathConfig      = "/wv/config"
 	PathPairStatus  = "/wv/pair/status"

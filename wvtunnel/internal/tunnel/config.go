@@ -42,6 +42,26 @@ type ConfigResponse struct {
 	VirtualIP string `json:"virtual_ip,omitempty"`
 }
 
+// reservedRouteNets are destination networks that must never be handed to a
+// client TUN: "this network" (0/8), loopback, link-local, multicast and
+// reserved/broadcast space (240/4 includes 255.255.255.255).
+var reservedRouteNets = []*net.IPNet{
+	{IP: net.IPv4(0, 0, 0, 0).To4(), Mask: net.CIDRMask(8, 32)},
+	{IP: net.IPv4(127, 0, 0, 0).To4(), Mask: net.CIDRMask(8, 32)},
+	{IP: net.IPv4(169, 254, 0, 0).To4(), Mask: net.CIDRMask(16, 32)},
+	{IP: net.IPv4(224, 0, 0, 0).To4(), Mask: net.CIDRMask(4, 32)},
+	{IP: net.IPv4(240, 0, 0, 0).To4(), Mask: net.CIDRMask(4, 32)},
+}
+
+func routeOverlapsReserved(network *net.IPNet) *net.IPNet {
+	for _, reserved := range reservedRouteNets {
+		if network.Contains(reserved.IP) || reserved.Contains(network.IP) {
+			return reserved
+		}
+	}
+	return nil
+}
+
 // Normalized fills a missing version/MTU and validates the policy. The
 // defaultMTU is used only for the policy stored on the gateway; clients pass 0
 // because they must receive an explicit MTU from the gateway.
@@ -77,6 +97,9 @@ func (p Policy) Normalized(defaultMTU int) (Policy, error) {
 		if ones == 0 {
 			return Policy{}, errors.New("policy.routes 不能包含 0.0.0.0/0（会接管全部流量并可能造成 WebVPN 回环）")
 		}
+		if reserved := routeOverlapsReserved(network); reserved != nil {
+			return Policy{}, fmt.Errorf("policy.routes[%d] 与保留网段 %s 重叠: %q", i, reserved.String(), raw)
+		}
 		normalized := network.String()
 		if seenRoutes[normalized] {
 			return Policy{}, fmt.Errorf("policy.routes 中存在重复网段: %s", normalized)
@@ -99,6 +122,16 @@ func (p Policy) Normalized(defaultMTU int) (Policy, error) {
 		ip4 := ip.To4()
 		if ip4.IsUnspecified() || ip4.IsMulticast() {
 			return Policy{}, fmt.Errorf("policy.dns[%d] 不可用: %q", i, raw)
+		}
+		inRoutes := false
+		for _, network := range routeNets {
+			if network.Contains(ip4) {
+				inRoutes = true
+				break
+			}
+		}
+		if !inRoutes {
+			return Policy{}, fmt.Errorf("policy.dns[%d] 不在 policy.routes 内: %q", i, raw)
 		}
 		normalized := ip4.String()
 		if seenDNS[normalized] {
@@ -137,6 +170,11 @@ type ServerConfig struct {
 	Clients     []ClientEntry `json:"clients"`
 	PendingFile string        `json:"pending_file"`
 	Policy      Policy        `json:"policy"`
+	// AllowedPeers optionally restricts which source IPs may reach the
+	// gateway at all (for example only the WebVPN reverse proxy). Entries are
+	// IPv4 CIDRs; a bare IPv4 address is treated as /32. Empty means any peer.
+	AllowedPeers    []string     `json:"allowed_peers,omitempty"`
+	allowedPeerNets []*net.IPNet `json:"-"`
 }
 
 var (
@@ -159,7 +197,10 @@ func LoadServerConfig(path string) (ServerConfig, error) {
 // Normalized fills defaults and validates the configuration.
 func (c ServerConfig) Normalized() (ServerConfig, error) {
 	if c.Listen == "" {
-		c.Listen = "0.0.0.0:18443"
+		// Control and data planes are plaintext HTTP/WebSocket; default to
+		// loopback and require an explicit listen plus source restriction
+		// (allowed_peers / firewall) for reverse-proxy deployments.
+		c.Listen = "127.0.0.1:18443"
 	}
 	if c.TUN == "" {
 		c.TUN = "wvtun0"
@@ -185,12 +226,44 @@ func (c ServerConfig) Normalized() (ServerConfig, error) {
 	if !ifaceRE.MatchString(c.TUN) {
 		return ServerConfig{}, errors.New("TUN 接口名无效")
 	}
-	ip, _, err := net.ParseCIDR(c.TUNAddr)
-	if err != nil || ip.To4() == nil {
+	tunIP, tunNet, err := net.ParseCIDR(c.TUNAddr)
+	if err != nil || tunIP.To4() == nil || tunNet.IP.To4() == nil {
 		return ServerConfig{}, errors.New("tun_addr 必须是 IPv4 CIDR，例如 10.200.0.1/24")
 	}
+	tunOnes, tunBits := tunNet.Mask.Size()
+	if tunBits != 32 || tunOnes == 0 {
+		return ServerConfig{}, errors.New("tun_addr 必须是可用的 IPv4 子网（不能是 0.0.0.0/0）")
+	}
+	tunAddrIP := tunIP.To4()
+	tunNet.IP = tunNet.IP.To4()
 	if c.MTU < 576 || c.MTU > 9000 {
 		return ServerConfig{}, errors.New("MTU 必须在 576 到 9000 之间")
+	}
+	if len(c.AllowedPeers) > 0 {
+		nets := make([]*net.IPNet, 0, len(c.AllowedPeers))
+		peers := make([]string, 0, len(c.AllowedPeers))
+		for i, raw := range c.AllowedPeers {
+			text := strings.TrimSpace(raw)
+			if text == "" {
+				return ServerConfig{}, fmt.Errorf("allowed_peers[%d] 不能为空", i)
+			}
+			if !strings.Contains(text, "/") {
+				ip := net.ParseIP(text)
+				if ip == nil || ip.To4() == nil {
+					return ServerConfig{}, fmt.Errorf("allowed_peers[%d] 不是 IPv4 地址或 CIDR: %q", i, raw)
+				}
+				text = ip.To4().String() + "/32"
+			}
+			_, network, err := net.ParseCIDR(text)
+			if err != nil || network.IP.To4() == nil {
+				return ServerConfig{}, fmt.Errorf("allowed_peers[%d] 不是 IPv4 CIDR: %q", i, raw)
+			}
+			network.IP = network.IP.To4()
+			nets = append(nets, network)
+			peers = append(peers, network.String())
+		}
+		c.AllowedPeers = peers
+		c.allowedPeerNets = nets
 	}
 	policy, err := c.Policy.Normalized(c.MTU)
 	if err != nil {
@@ -220,8 +293,28 @@ func (c ServerConfig) Normalized() (ServerConfig, error) {
 			return ServerConfig{}, fmt.Errorf("客户端 %s 的虚拟 IP 无效: %q", entry.ID, entry.IP)
 		}
 		entry.IP = ip.To4().String()
-		if ip.Equal(net.IPv4zero) || ip.IsMulticast() {
+		ip4 := ip.To4()
+		if ip4.Equal(net.IPv4zero) || ip4.IsMulticast() {
 			return ServerConfig{}, fmt.Errorf("客户端 %s 的虚拟 IP 不可用", entry.ID)
+		}
+		if !tunNet.Contains(ip4) {
+			return ServerConfig{}, fmt.Errorf("客户端 %s 的虚拟 IP %s 不在 tun_addr 子网 %s 内", entry.ID, entry.IP, tunNet.String())
+		}
+		if ip4.Equal(tunAddrIP) {
+			return ServerConfig{}, fmt.Errorf("客户端 %s 的虚拟 IP %s 与网关 tun_addr 地址冲突", entry.ID, entry.IP)
+		}
+		if tunOnes <= 30 {
+			networkAddr := tunNet.IP.To4()
+			broadcast := make(net.IP, 4)
+			for j := 0; j < 4; j++ {
+				broadcast[j] = networkAddr[j] | ^tunNet.Mask[j]
+			}
+			if ip4.Equal(networkAddr) {
+				return ServerConfig{}, fmt.Errorf("客户端 %s 的虚拟 IP %s 是子网网络地址", entry.ID, entry.IP)
+			}
+			if ip4.Equal(broadcast) {
+				return ServerConfig{}, fmt.Errorf("客户端 %s 的虚拟 IP %s 是子网广播地址", entry.ID, entry.IP)
+			}
 		}
 		if seenID[entry.ID] {
 			return ServerConfig{}, fmt.Errorf("客户端 ID 重复: %s", entry.ID)

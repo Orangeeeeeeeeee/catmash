@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -12,9 +13,16 @@ import (
 	"gzvpn/internal/tunnel"
 )
 
+const gatewayVersion = "1.5.0"
+
 func main() {
 	configPath := flag.String("config", "/etc/wvtun/gateway.json", "网关 JSON 配置文件")
+	showVersion := flag.Bool("version", false, "打印版本后退出")
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("wvtun-gateway %s\n", gatewayVersion)
+		return
+	}
 	logger := log.New(os.Stderr, "wvtun-gateway: ", log.LstdFlags)
 
 	cfg, err := tunnel.LoadServerConfig(*configPath)

@@ -91,6 +91,18 @@ func Run(ctx context.Context, cfg Config, in *os.File, out io.Writer, logger *lo
 		logger.Printf("WebVPN 登录成功，路由器网关状态正常")
 	}
 	resolved, err := resolvePolicy(ctx, gatewayHTTP, gatewayURL, cfg.ClientID, cfg.Token, cfg.effectivePolicyCachePath(), logger)
+	// A 429 on the very first policy fetch (no cache yet) is a transient rate
+	// limit, not an authentication failure: keep retrying until the gateway
+	// frees a replay slot or the user stops the client. 401/403 still exit.
+	for errors.Is(err, tunnel.ErrRateLimited) {
+		logger.Printf("拉取路由器策略被限流，1 秒后重试: %v", err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+		resolved, err = resolvePolicy(ctx, gatewayHTTP, gatewayURL, cfg.ClientID, cfg.Token, cfg.effectivePolicyCachePath(), logger)
+	}
 	if err != nil {
 		return err
 	}
@@ -115,7 +127,7 @@ func Run(ctx context.Context, cfg Config, in *os.File, out io.Writer, logger *lo
 	if err != nil {
 		return err
 	}
-	vip, _, err := net.ParseCIDR(cfg.VirtualIP)
+	vip, vipNet, err := net.ParseCIDR(cfg.VirtualIP)
 	if err != nil {
 		return err
 	}
@@ -147,7 +159,7 @@ func Run(ctx context.Context, cfg Config, in *os.File, out io.Writer, logger *lo
 	}
 	logger.Printf("TUN %s 已就绪，地址 %s，MTU %d，路由 %v，DNS %v，网关 %s",
 		dev.Name(), cfg.VirtualIP, policy.MTU, policy.Routes, policy.DNS, cfg.GatewayIP)
-	client, err := tunnel.NewClient(dev, ep, vip.To4(), ep.EncKey(), logger)
+	client, err := tunnel.NewClient(dev, ep, vip.To4(), ep.EncKey(), logger, vipNet)
 	if err != nil {
 		return err
 	}

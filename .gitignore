@@ -32,6 +32,9 @@ local.properties
 docs/screenshots/
 design/catmash/*.png
 
+# Internal review notes (local only; not part of the public source tree)
+reports/
+
 # OS files
 .DS_Store
 Thumbs.db

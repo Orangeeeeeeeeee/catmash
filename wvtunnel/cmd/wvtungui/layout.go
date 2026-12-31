@@ -25,6 +25,7 @@ type uiLayout struct {
 	button        rect
 	info          rect
 	infoHeader    rect
+	configBtn     rect
 	infoDivider   rect
 	infoCells     [4]rect
 	logCard       rect
@@ -128,7 +129,10 @@ func computeLayout(W, H, dpi int) uiLayout {
 	l.info = rect{int32(x0), int32(y), int32(x0 + innerW), int32(y + infoH)}
 	ix, iy := x0, y
 	headerH := scaleForDPI(22, dpi)
-	l.infoHeader = rect{int32(ix + pad), int32(iy + pad), int32(ix + innerW - pad), int32(iy + pad + headerH)}
+	configW := scaleForDPI(92, dpi)
+	headerGap := scaleForDPI(8, dpi)
+	l.configBtn = rect{int32(ix + innerW - pad - configW), int32(iy + pad), int32(ix + innerW - pad), int32(iy + pad + headerH)}
+	l.infoHeader = rect{int32(ix + pad), int32(iy + pad), int32(ix + innerW - pad - configW - headerGap), int32(iy + pad + headerH)}
 	dividerY := iy + pad + headerH + scaleForDPI(8, dpi)
 	l.infoDivider = rect{int32(ix + pad), int32(dividerY), int32(ix + innerW - pad), int32(dividerY + maxInt(1, scaleForDPI(1, dpi)))}
 	gridTop := dividerY + scaleForDPI(8, dpi)

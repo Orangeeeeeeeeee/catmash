@@ -13,7 +13,7 @@ import org.junit.Test
 class TunnelSettingsStoreTest {
     private val defaults = TunnelConfig(
         gatewayHost = "10.0.0.10",
-        clientID = "android-default",
+        clientID = "android-00000000000000000000000000000000",
         virtualIP = "10.200.0.0/32",
     )
 
@@ -28,7 +28,7 @@ class TunnelSettingsStoreTest {
             captcha = "ABCD",
             gatewayHost = "10.0.0.10",
             gatewayPort = 19443,
-            clientID = "android-12345678",
+            clientID = "android-0123456789abcdef0123456789abcdef",
             token = "token-abc",
             virtualIP = "10.200.0.5/32",
         )
@@ -56,7 +56,7 @@ class TunnelSettingsStoreTest {
             password = "old-secret",
             token = "token-abc",
             gatewayHost = "10.0.0.10",
-            clientID = "android-12345678",
+            clientID = "android-0123456789abcdef0123456789abcdef",
         )
 
         store.save(StoredTunnelSettings(config, rememberPassword = false, autoLogin = true))
@@ -217,7 +217,7 @@ class TunnelSettingsStoreTest {
             password = "S3cret-Pass!",
             gatewayHost = "10.0.0.10",
             gatewayPort = 19443,
-            clientID = "android-12345678",
+            clientID = "android-0123456789abcdef0123456789abcdef",
             token = "token-abc",
             virtualIP = "10.200.0.5/32",
         )
@@ -268,7 +268,7 @@ class TunnelSettingsStoreTest {
         val first = TunnelPolicy(
             version = 1,
             routes = listOf("10.0.1.0/24", "192.168.1.100/32"),
-            dns = listOf("10.0.0.1"),
+            dns = listOf("10.0.1.53"),
             mtu = 1400,
         )
         val second = TunnelPolicy(
@@ -474,6 +474,67 @@ class TunnelSettingsStoreTest {
         assertTrue(storage.writes.isEmpty())
         assertTrue(store.saveVirtualIp("10.200.0.7"))
         assertEquals("10.200.0.7/32", storage.values["tunnel_virtual_ip"])
+    }
+
+    @Test
+    fun legacyIdentityIsReplacedAndClearsTokenVirtualIpAndPendingPairCode() {
+        val storage = InMemoryStorage()
+        val store = TunnelSettingsStore(storage, FakeCipher())
+        val validCode = "a".repeat(64)
+        // Simulate an install from an older build that stored the short ID directly.
+        storage.values["tunnel_client_id"] = "android-12345678"
+        storage.values["tunnel_token_encrypted"] = FakeCipher().encrypt("old-token")!!
+        storage.values["tunnel_virtual_ip"] = "10.200.0.9/32"
+        storage.values["tunnel_pending_pair_code_encrypted"] = FakeCipher().encrypt(validCode)!!
+
+        val loaded = store.load(TunnelConfig())
+
+        assertTrue(loaded.identityUpgraded)
+        assertEquals(32 + "android-".length, loaded.config.clientID.length)
+        assertTrue(loaded.config.clientID.startsWith("android-"))
+        assertTrue(loaded.config.clientID.substring(8).all { it in "0123456789abcdef" })
+        assertEquals("", loaded.config.token)
+        assertEquals("", loaded.config.virtualIP)
+        assertNull(store.loadPendingPairCode())
+        assertEquals(loaded.config.clientID, storage.values["tunnel_client_id"])
+        assertNull(storage.values["tunnel_token_encrypted"])
+    }
+
+    @Test
+    fun pendingPairCodeRoundTripsEncryptedAndIsClearedOnConsume() {
+        val storage = InMemoryStorage()
+        val store = TunnelSettingsStore(storage, FakeCipher())
+        val code = "0123456789abcdef".repeat(4)
+
+        assertTrue(store.savePendingPairCode(code))
+        assertEquals(code, store.loadPendingPairCode())
+        assertTrue(storage.values.getValue("tunnel_pending_pair_code_encrypted").startsWith("enc:"))
+        assertFalse(storage.values.values.any { it.contains(code) })
+
+        assertTrue(store.savePendingPairCode(null))
+        assertNull(store.loadPendingPairCode())
+        assertNull(storage.values["tunnel_pending_pair_code_encrypted"])
+    }
+
+    @Test
+    fun existingValidIdentityIsKept() {
+        val storage = InMemoryStorage()
+        val store = TunnelSettingsStore(storage, FakeCipher())
+        val id = "android-fedcba9876543210fedcba9876543210"
+        store.save(
+            StoredTunnelSettings(
+                TunnelConfig(clientID = id, token = "token-abc", virtualIP = "10.200.0.5/32"),
+                rememberPassword = true,
+                autoLogin = true,
+            ),
+        )
+
+        val loaded = store.load(TunnelConfig())
+
+        assertFalse(loaded.identityUpgraded)
+        assertEquals(id, loaded.config.clientID)
+        assertEquals("token-abc", loaded.config.token)
+        assertEquals("10.200.0.5/32", loaded.config.virtualIP)
     }
 
     private class InMemoryStorage(

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wvtunnel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: wvtunnel/go.mod
+          cache-dependency-path: wvtunnel/go.sum
+      - name: Format check
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Unit tests
+        run: go test -count=1 ./...
+      - name: Race tests
+        run: go test -race -count=1 ./...
+      - name: Cross builds
+        run: |
+          GOOS=windows GOARCH=amd64 go build ./...
+          GOOS=linux GOARCH=arm64 go build ./...
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Unit tests and debug APK
+        working-directory: webvpn-android-tunnel
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+
+  openwrt-static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+      - name: Check Lua, init script, templates and JS
+        run: |
+          lua5.1 -e "assert(loadfile('wvtunnel/openwrt/luci/controller/wvtun.lua'))"
+          sh -n wvtunnel/openwrt/etc/init.d/wvtun
+          python3 -m json.tool wvtunnel/openwrt/etc/wvtun/gateway.json >/dev/null
+          python3 -m json.tool wvtunnel/openwrt/etc/wvtun/pending.json >/dev/null
+          node --check wvtunnel/openwrt/luci/static/wvtun/wvtun.js

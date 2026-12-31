@@ -1,0 +1,18 @@
+{
+  "listen": "127.0.0.1:18443",
+  "tun": "wvtun0",
+  "tun_addr": "10.200.0.1/24",
+  "mtu": 1400,
+  "clients": [],
+  "pending_file": "/etc/wvtun/pending.json",
+  "policy": {
+    "version": 1,
+    "routes": [
+      "192.168.100.0/24"
+    ],
+    "dns": [
+      "192.168.100.1"
+    ],
+    "mtu": 1400
+  }
+}

@@ -25,6 +25,7 @@ const (
 	esAutoVScroll = 0x0040
 	esReadOnly    = 0x0800
 	bsOwnerDraw   = 0x0000000B
+	bsPushButton  = 0x00000000
 
 	wmKeyDown        = 0x0100
 	wmCreate         = 0x0001
@@ -45,8 +46,17 @@ const (
 
 	vkReturn = 0x0D
 
-	idToggle = 1001
-	idTimer  = 1
+	idToggle    = 1001
+	idConfigBtn = 1002
+	idTimer     = 1
+
+	mbOK              = 0x00000000
+	mbYesNo           = 0x00000004
+	mbIconWarning     = 0x00000030
+	mbIconInformation = 0x00000040
+	mbDefButton2      = 0x00000100
+	idYes             = 6
+	swShowNormal      = 1
 
 	emSetSel              = 0x00B1
 	emGetSel              = 0x00B0

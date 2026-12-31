@@ -7,6 +7,9 @@ import android.util.Log
 import cn.edu.gzist.webvpntunnel.tunnel.TunnelConfig
 import cn.edu.gzist.webvpntunnel.tunnel.TunnelPolicy
 import cn.edu.gzist.webvpntunnel.tunnel.TunnelPolicyException
+import cn.edu.gzist.webvpntunnel.tunnel.isValidDeviceId
+import cn.edu.gzist.webvpntunnel.tunnel.isValidPairCode
+import cn.edu.gzist.webvpntunnel.tunnel.newDeviceId
 import cn.edu.gzist.webvpntunnel.tunnel.normalizeVirtualIp
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -26,6 +29,7 @@ private const val KEY_GATEWAY_HOST = "tunnel_gateway_host"
 private const val KEY_GATEWAY_PORT = "tunnel_gateway_port"
 private const val KEY_CLIENT_ID = "tunnel_client_id"
 private const val KEY_TOKEN_ENCRYPTED = "tunnel_token_encrypted"
+private const val KEY_PENDING_PAIR_CODE_ENCRYPTED = "tunnel_pending_pair_code_encrypted"
 private const val KEY_VIRTUAL_IP = "tunnel_virtual_ip"
 private const val KEY_NAS_IP = "tunnel_nas_ip"
 private const val KEY_MTU = "tunnel_mtu"
@@ -55,8 +59,6 @@ interface SettingsStorage {
     fun write(changes: Map<String, String?>): Boolean
 }
 
-// ref: architect.md §1 新增 TunnelSettingsStore.kt —— commit 保证 onStop 返回前落盘
-// ref: reviewer.done.md L2-2 —— 批量写入由单个 Editor 一次 commit，避免多 key 部分落盘
 class SharedPreferencesSettingsStorage(private val prefs: SharedPreferences) : SettingsStorage {
     override fun getString(key: String): String? = prefs.getString(key, null)
 
@@ -78,7 +80,6 @@ interface SecretCipher {
     fun decrypt(cipherText: String): String?
 }
 
-// ref: architect.md §1 新增 TunnelSettingsStore.kt —— Keystore AES-256-GCM，落盘格式 Base64(iv + ciphertext)
 class AndroidKeystoreCipher : SecretCipher {
     override fun encrypt(plainText: String): String? {
         return try {
@@ -93,7 +94,6 @@ class AndroidKeystoreCipher : SecretCipher {
             Log.w(LOG_TAG, "credential encrypt failed", e)
             null
         } catch (e: RuntimeException) {
-            // ref: reviewer.done.md L1-4 —— 兜底厂商 Keystore 的运行时异常（如 ProviderException），不吞 Error
             Log.w(LOG_TAG, "credential encrypt failed", e)
             null
         }
@@ -123,7 +123,6 @@ class AndroidKeystoreCipher : SecretCipher {
             Log.w(LOG_TAG, "credential decrypt failed", e)
             null
         } catch (e: RuntimeException) {
-            // ref: reviewer.done.md L1-4 —— 兜底厂商 Keystore 的运行时异常（如 ProviderException），不吞 Error
             Log.w(LOG_TAG, "credential decrypt failed", e)
             null
         }
@@ -166,9 +165,10 @@ data class StoredTunnelSettings(
     val config: TunnelConfig,
     val rememberPassword: Boolean,
     val autoLogin: Boolean,
+    /** True when a legacy device ID was replaced and credentials were cleared. */
+    val identityUpgraded: Boolean = false,
 )
 
-// ref: architect.md §1 新增 TunnelSettingsStore.kt —— 固定 key、缺省开关为 true、验证码永不保存
 class TunnelSettingsStore(
     private val storage: SettingsStorage,
     private val cipher: SecretCipher,
@@ -182,12 +182,42 @@ class TunnelSettingsStore(
             removals[KEY_PASSWORD_ENCRYPTED] = null
             ""
         }
-        val storedVirtualIp = storage.getString(KEY_VIRTUAL_IP)
-        val virtualIP = storedVirtualIp?.let { normalizeVirtualIp(it) } ?: ""
-        if (!storedVirtualIp.isNullOrBlank() && virtualIP.isEmpty()) {
-            // Drop an unusable value (including the old build's hard-coded
-            // 10.200.0.0/32 default from installs that were never approved).
+
+        // Device identity: `android-` + 32 lowercase hex characters. Installs
+        // from older builds may still carry a short/legacy ID; replacing it
+        // invalidates the old token, virtual IP and pending pairing code.
+        val storedClientId = storage.getString(KEY_CLIENT_ID)?.trim()
+        val legacyIdentity = !storedClientId.isNullOrEmpty() && !isValidDeviceId(storedClientId)
+        val defaultCandidate = defaults.clientID.trim()
+        val generateIdentity = storedClientId.isNullOrBlank() && !isValidDeviceId(defaultCandidate)
+        val clientID = when {
+            storedClientId.isNullOrBlank() -> {
+                if (isValidDeviceId(defaultCandidate)) defaultCandidate else newDeviceId()
+            }
+            legacyIdentity -> newDeviceId()
+            else -> storedClientId
+        }
+        if (generateIdentity || legacyIdentity) {
+            removals[KEY_CLIENT_ID] = clientID
+        }
+
+        val virtualIP: String
+        val token: String
+        if (legacyIdentity) {
+            virtualIP = ""
+            token = ""
+            removals[KEY_TOKEN_ENCRYPTED] = null
             removals[KEY_VIRTUAL_IP] = null
+            removals[KEY_PENDING_PAIR_CODE_ENCRYPTED] = null
+        } else {
+            val storedVirtualIp = storage.getString(KEY_VIRTUAL_IP)
+            virtualIP = storedVirtualIp?.let { normalizeVirtualIp(it) } ?: ""
+            if (!storedVirtualIp.isNullOrBlank() && virtualIP.isEmpty()) {
+                // Drop an unusable value (including the old build's hard-coded
+                // 10.200.0.0/32 default from installs that were never approved).
+                removals[KEY_VIRTUAL_IP] = null
+            }
+            token = readSecret(KEY_TOKEN_ENCRYPTED, defaults.token, removals)
         }
         val config = TunnelConfig(
             webvpnBaseUrl = readString(KEY_WEBVPN_BASE_URL, defaults.webvpnBaseUrl),
@@ -196,8 +226,8 @@ class TunnelSettingsStore(
             captcha = "",
             gatewayHost = readString(KEY_GATEWAY_HOST, defaults.gatewayHost),
             gatewayPort = readPositiveInt(KEY_GATEWAY_PORT, defaults.gatewayPort),
-            clientID = readString(KEY_CLIENT_ID, defaults.clientID),
-            token = readSecret(KEY_TOKEN_ENCRYPTED, defaults.token, removals),
+            clientID = clientID,
+            token = token,
             virtualIP = virtualIP,
         )
         for (legacyKey in LEGACY_POLICY_KEYS) {
@@ -206,7 +236,7 @@ class TunnelSettingsStore(
             }
         }
         if (removals.isNotEmpty()) {
-            // ref: reviewer.done.md L2-2 —— 损坏密文/关闭保存密码的清理合并为一次原子写入
+            // 损坏密文清理、设备 ID 生成/升级合并为一次原子写入。
             storage.write(removals)
         }
         val storedAutoLogin = readBoolean(KEY_AUTO_LOGIN, defaultValue = true)
@@ -214,7 +244,29 @@ class TunnelSettingsStore(
             config = config,
             rememberPassword = rememberPassword,
             autoLogin = storedAutoLogin && rememberPassword,
+            identityUpgraded = legacyIdentity,
         )
+    }
+
+    /** Pending pairing code, encrypted at rest, stable across retries/restarts. */
+    fun loadPendingPairCode(): String? {
+        val encrypted = storage.getString(KEY_PENDING_PAIR_CODE_ENCRYPTED) ?: return null
+        val plain = cipher.decrypt(encrypted)
+        if (plain == null || !isValidPairCode(plain)) {
+            storage.write(mapOf(KEY_PENDING_PAIR_CODE_ENCRYPTED to null))
+            return null
+        }
+        return plain
+    }
+
+    /** Saves or clears (null) the pending pairing code. */
+    fun savePendingPairCode(pairCode: String?): Boolean {
+        if (pairCode == null) {
+            return storage.write(mapOf(KEY_PENDING_PAIR_CODE_ENCRYPTED to null))
+        }
+        if (!isValidPairCode(pairCode)) return false
+        val encrypted = cipher.encrypt(pairCode) ?: return false
+        return storage.write(mapOf(KEY_PENDING_PAIR_CODE_ENCRYPTED to encrypted))
     }
 
     fun save(settings: StoredTunnelSettings): Boolean {
@@ -224,7 +276,7 @@ class TunnelSettingsStore(
         changes[KEY_USERNAME] = config.username
         changes[KEY_GATEWAY_HOST] = config.gatewayHost
         changes[KEY_GATEWAY_PORT] = config.gatewayPort.toString()
-        changes[KEY_CLIENT_ID] = config.clientID
+        changes[KEY_CLIENT_ID] = config.clientID.takeIf(::isValidDeviceId) ?: newDeviceId()
         changes[KEY_VIRTUAL_IP] = config.virtualIP
         for (legacyKey in LEGACY_POLICY_KEYS) {
             changes[legacyKey] = null

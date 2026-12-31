@@ -160,7 +160,7 @@ func (d displayInfo) summary(phase int) string {
 	}
 	switch d.ConfigState {
 	case configMissing:
-		return "未找到 wvtun.json，请检查客户端目录"
+		return "未找到 wvtun.json，请点击“打开配置”查看目录或检查客户端目录"
 	case configInvalid:
 		return "wvtun.json 无法解析，请检查配置"
 	}

@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import cn.edu.gzist.webvpntunnel.MainActivity
@@ -20,15 +22,11 @@ import cn.edu.gzist.webvpntunnel.data.TunnelSettingsStore
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 enum class TunnelServiceState { IDLE, CONNECTING, CONNECTED, STOPPED, ERROR }
 
@@ -63,8 +61,11 @@ class TunnelVpnService : VpnService() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    @Volatile
-    private var job: Job? = null
+    // Single owner of tunnel job replacement. Service-scoped housekeeping
+    // (stopForeground/stopSelf) is only ever done on the main thread after
+    // checking that no newer generation is running.
+    private val coordinator = TunnelJobCoordinator()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -76,12 +77,14 @@ class TunnelVpnService : VpnService() {
                 if (cfg != null) {
                     startTunnel(cfg)
                 } else {
-                    stopForegroundCompat()
-                    stopSelf()
+                    stopTunnel()
                 }
             }
             ACTION_STOP -> stopTunnel()
-            else -> if (job?.isActive != true) stopSelf()
+            else -> if (!coordinator.isRunning()) {
+                stopForegroundCompat()
+                stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
@@ -97,66 +100,68 @@ class TunnelVpnService : VpnService() {
     }
 
     private fun startTunnel(cfg: TunnelConfig) {
-        val previous = job
-        previous?.cancel()
+        coordinator.start(
+            scope = scope,
+            onCurrentFinished = {
+                // A superseded job never reaches this callback; only the
+                // current generation may finish the service.
+                mainHandler.post { finishIfNoTunnelRunning() }
+            },
+        ) { _ ->
+            runTunnel(cfg)
+        }
+    }
 
-        // Launch lazily so `job` is assigned before the coroutine can read it.
-        var currentJob: Job? = null
-        val launched = scope.launch(start = CoroutineStart.LAZY) {
-            var fd: ParcelFileDescriptor? = null
-            var engineOwnsFd = false
-            try {
-                if (cfg.webvpnBaseUrl.isBlank() || cfg.gatewayHost.isBlank() || cfg.clientID.isBlank() || cfg.token.isBlank()) {
-                    throw IllegalArgumentException("配置不完整，请先完成 WebVPN 登录、网关设置与路由器审批")
-                }
-                updateStatus("正在登录 WebVPN", TunnelServiceState.CONNECTING)
-                val policyCache = TunnelSettingsStore(
-                    SharedPreferencesSettingsStorage(getSharedPreferences(TUNNEL_PREFS_NAME, MODE_PRIVATE)),
-                    AndroidKeystoreCipher(),
-                )
-                val prepared = TunnelPreparer.prepare(cfg, policyCache) { msg ->
-                    updateStatus(msg, TunnelServiceState.CONNECTING)
-                    updateNotification(msg)
-                }
-                updatePolicy(prepared.policy)
-                updateVirtualIp(prepared.virtualIP)
-                updateStatus("正在建立 VPN", TunnelServiceState.CONNECTING)
-                fd = establish(prepared)
-                val warning = prepared.policyWarning
-                val runningText = if (warning != null) {
-                    Log.w(TAG, warning)
-                    "隧道运行中 · $warning"
-                } else {
-                    "隧道运行中"
-                }
-                updateStatus(runningText, TunnelServiceState.CONNECTED)
-                updateNotification("已连接 · ${prepared.virtualIP.substringBefore('/')}")
-                engineOwnsFd = true
-                TunnelEngine.run(prepared, fd)
-            } catch (e: CancellationException) {
-                if (job === currentJob) {
-                    updateStatus("已停止", TunnelServiceState.STOPPED)
-                }
-                throw e
-            } catch (e: Exception) {
-                if (job === currentJob) {
-                    updateStatus("错误: ${e.message ?: e}", TunnelServiceState.ERROR)
-                }
-            } finally {
-                if (!engineOwnsFd) {
-                    try { fd?.close() } catch (_: Exception) {}
-                }
-                // Only stop the service if no newer tunnel job has replaced this one.
-                if (job === currentJob) {
-                    job = null
-                    stopForegroundCompat()
-                    stopSelf()
+    private fun finishIfNoTunnelRunning() {
+        if (coordinator.isRunning()) return
+        stopForegroundCompat()
+        stopSelf()
+    }
+
+    private suspend fun runTunnel(cfg: TunnelConfig) {
+        var fd: ParcelFileDescriptor? = null
+        var engineOwnsFd = false
+        try {
+            if (cfg.webvpnBaseUrl.isBlank() || cfg.gatewayHost.isBlank() || cfg.clientID.isBlank() || cfg.token.isBlank()) {
+                throw IllegalArgumentException("配置不完整，请先完成 WebVPN 登录、网关设置与路由器审批")
+            }
+            updateStatus("正在登录 WebVPN", TunnelServiceState.CONNECTING)
+            val policyCache = TunnelSettingsStore(
+                SharedPreferencesSettingsStorage(getSharedPreferences(TUNNEL_PREFS_NAME, MODE_PRIVATE)),
+                AndroidKeystoreCipher(),
+            )
+            val prepared = TunnelPreparer.prepare(cfg, policyCache) { msg ->
+                updateStatus(msg, TunnelServiceState.CONNECTING)
+                updateNotification(msg)
+            }
+            updatePolicy(prepared.policy)
+            updateVirtualIp(prepared.virtualIP)
+            updateStatus("正在建立 VPN", TunnelServiceState.CONNECTING)
+            fd = establish(prepared)
+            val warning = prepared.policyWarning
+            val runningText = if (warning != null) {
+                Log.w(TAG, warning)
+                "隧道运行中 · $warning"
+            } else {
+                "隧道运行中"
+            }
+            updateStatus(runningText, TunnelServiceState.CONNECTED)
+            updateNotification("已连接 · ${prepared.virtualIP.substringBefore('/')}")
+            engineOwnsFd = true
+            TunnelEngine.run(prepared, fd)
+        } catch (e: CancellationException) {
+            updateStatus("已停止", TunnelServiceState.STOPPED)
+            throw e
+        } catch (e: Exception) {
+            updateStatus("错误: ${e.message ?: e}", TunnelServiceState.ERROR)
+        } finally {
+            if (!engineOwnsFd) {
+                try {
+                    fd?.close()
+                } catch (_: Exception) {
                 }
             }
         }
-        currentJob = launched
-        job = launched
-        launched.start()
     }
 
     private fun establish(prepared: PreparedTunnel): ParcelFileDescriptor {
@@ -198,14 +203,11 @@ class TunnelVpnService : VpnService() {
     }
 
     private fun stopTunnel() {
-        val running = job
-        running?.cancel()
+        coordinator.cancelCurrent()
         updateVirtualIp(null)
-        if (running == null || !running.isActive) {
-            updateStatus("已停止", TunnelServiceState.STOPPED)
-            stopForegroundCompat()
-            stopSelf()
-        }
+        updateStatus("已停止", TunnelServiceState.STOPPED)
+        stopForegroundCompat()
+        stopSelf()
     }
 
     private fun ensureNotificationChannel() {
@@ -260,6 +262,7 @@ class TunnelVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        coordinator.cancelCurrent()
         scope.cancel()
         stopForegroundCompat()
         super.onDestroy()

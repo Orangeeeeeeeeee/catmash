@@ -49,7 +49,7 @@ func TestPolicyCacheRoundTrip(t *testing.T) {
 
 func TestPolicyCacheLoadsLegacyFileWithoutVirtualIP(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "wvtun-policy.json")
-	if err := os.WriteFile(path, []byte(`{"version":4,"routes":["192.168.1.0/24"],"dns":["10.0.0.1"],"mtu":1350}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"version":4,"routes":["192.168.1.0/24","10.0.0.0/8"],"dns":["10.0.0.1"],"mtu":1350}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadPolicyCache(path)

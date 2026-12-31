@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-// ref: reviewer.done.md L2-1 —— 自动登录 pending 放入 Activity 级 ViewModel：
+// 自动登录 pending 放入 Activity 级 ViewModel：
 // 旋转复用同一实例（仅初始化一次，不重复触发），进程死亡/新 Activity 会重建并重新自动登录。
 class TunnelViewModel : ViewModel() {
     private var initialized = false

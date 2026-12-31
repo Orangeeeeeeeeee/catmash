@@ -8,6 +8,7 @@
 	var base = app.getAttribute("data-base") || "/cgi-bin/luci/admin/services/wvtun";
 	var dataUrl = base + "/data";
 	var approveUrl = base + "/approve";
+	var reapproveUrl = base + "/reapprove";
 	var rejectUrl = base + "/reject";
 	var removeUrl = base + "/remove";
 	var revealUrl = base + "/reveal";
@@ -406,10 +407,10 @@
 	function dataSignature(data) {
 		return JSON.stringify({
 			pending: data.pending.map(function (entry) {
-				return [entry.id, entry.remote_addr, entry.first_seen];
+				return [entry.id, entry.remote_addr, entry.first_seen, entry.last_seen, entry.pair_hint, entry.stale];
 			}),
 			clients: data.clients.map(function (entry) {
-				return [entry.id, entry.ip, entry.has_token === true || Boolean(entry.token)];
+				return [entry.id, entry.ip, entry.has_token === true || Boolean(entry.token), entry.pair_claim_status];
 			}),
 			gateway: [
 				data.gateway.running === true,
@@ -579,6 +580,11 @@
 			liveRef.textNode = textNode;
 		}));
 		if (entry.remote_addr) meta.appendChild(createMetaItem("globe", String(entry.remote_addr)));
+		if (entry.pair_hint) meta.appendChild(createMetaItem("key", "核对码 " + String(entry.pair_hint).toUpperCase()));
+		if (entry.stale) {
+			var staleChip = node("span", "wv-chip is-amber", entry.expired ? "已过期" : "非新鲜");
+			meta.appendChild(staleChip);
+		}
 		info.appendChild(meta);
 		main.appendChild(info);
 		item.appendChild(main);
@@ -658,6 +664,11 @@
 		var titleLine = node("div", "wv-item-title-line");
 		titleLine.appendChild(node("span", "wv-item-title wv-mono", id || "未命名设备"));
 		titleLine.appendChild(node("span", "wv-chip is-green", "已配对"));
+		if (client.pair_claim_status === "expired") {
+			titleLine.appendChild(node("span", "wv-chip is-amber", "配对凭据过期"));
+		} else if (client.pair_claim_status === "active") {
+			titleLine.appendChild(node("span", "wv-chip is-blue", "可重新领取"));
+		}
 		info.appendChild(titleLine);
 
 		if (client.ip) {
@@ -744,6 +755,18 @@
 		var actions = node("div", "wv-item-actions");
 		actions.appendChild(copyButton);
 		actions.appendChild(toggleButton);
+		if (client.pair_claim_status === "expired" && id) {
+			var reapproveButton = createButton("重新批准", {
+				variant: "wv-btn-primary",
+				small: true,
+				icon: "check",
+				ariaLabel: id ? ("重新批准设备 " + id) : "重新批准设备",
+				onClick: function () {
+					openReapproveConfirm(client);
+				}
+			});
+			actions.appendChild(reapproveButton);
+		}
 		actions.appendChild(removeButton);
 		item.appendChild(actions);
 		return item;
@@ -939,10 +962,16 @@
 		}
 	}
 
-	function postAction(url, id, timeoutMs) {
+	function postAction(url, id, timeoutMs, extra) {
 		var params = new URLSearchParams();
 		params.set("token", token);
 		params.set("id", id);
+		if (extra && typeof extra === "object") {
+			Object.keys(extra).forEach(function (key) {
+				var value = extra[key];
+				if (value !== undefined && value !== null) params.set(key, String(value));
+			});
+		}
 		return requestJson(url, {
 			method: "POST",
 			credentials: "same-origin",
@@ -964,6 +993,7 @@
 
 	function openApproveConfirm(entry) {
 		var id = String(entry.id || "");
+		var pairHint = entry && entry.pair_hint ? String(entry.pair_hint).toLowerCase() : "";
 		var body = [];
 		body.push(textWithStrong("设备 ", id, " 正在请求加入 WebVPN 组网。批准后将分配一个虚拟地址，并生成专属访问令牌。"));
 		var detail = node("div", "wv-modal-detail");
@@ -971,7 +1001,29 @@
 		if (entry.remote_addr) detail.appendChild(detailRow("来源地址", String(entry.remote_addr), false));
 		var seenMs = toEpochMs(entry.last_seen || entry.first_seen);
 		if (seenMs) detail.appendChild(detailRow("最近请求", relativeTimeMs(seenMs) + "（" + formatDateTimeMs(seenMs) + "）", false));
+		if (pairHint) detail.appendChild(detailRow("核对码", pairHint.toUpperCase(), true));
 		body.push(detail);
+		if (pairHint) {
+			body.push(modalNote("请让设备操作者读出客户端显示的 8 位核对码，并在下方输入确认；核对码不匹配时无法批准。", false));
+			var inputWrap = node("div", "wv-field");
+			var label = node("label", "", "输入 8 位核对码确认");
+			var input = node("input", "wv-input");
+			input.type = "text";
+			input.autocomplete = "off";
+			input.spellcheck = false;
+			input.maxLength = 8;
+			input.placeholder = pairHint.toUpperCase();
+			input.setAttribute("aria-label", "输入 8 位核对码确认");
+			inputWrap.appendChild(label);
+			inputWrap.appendChild(input);
+			var hintLine = node("p", "wv-modal-error");
+			hintLine.hidden = true;
+			hintLine.textContent = "核对码不匹配";
+			inputWrap.appendChild(hintLine);
+			body.push(inputWrap);
+		} else {
+			body.push(modalNote("该待审批请求缺少合法核对码，无法批准；请等待客户端重新发起配对。", true));
+		}
 		body.push(modalNote("批准会重启网关服务，当前在线设备会短暂断开并自动重连。", false));
 
 		openModal({
@@ -993,11 +1045,30 @@
 					variant: "wv-btn-primary",
 					icon: "check",
 					onClick: function (button) {
-						doApprove(id, button);
+						if (pairHint) {
+							var value = String(input.value || "").trim().toLowerCase();
+							if (value !== pairHint) {
+								hintLine.hidden = false;
+								input.focus();
+								return;
+							}
+							hintLine.hidden = true;
+						}
+						doApprove(id, button, pairHint);
 					}
 				}
 			]
 		});
+		if (pairHint && input) {
+			var approveButton = el.modalActions.querySelector(".wv-btn-primary");
+			if (approveButton) approveButton.disabled = true;
+			input.addEventListener("input", function () {
+				var value = String(input.value || "").trim().toLowerCase();
+				if (approveButton) approveButton.disabled = (value !== pairHint);
+				hintLine.hidden = (value === "" || value === pairHint);
+			});
+			setTimeout(function () { try { input.focus(); } catch (e) {} }, 0);
+		}
 	}
 
 	function openRejectConfirm(entry) {
@@ -1033,6 +1104,59 @@
 					}
 				}
 			]
+		});
+	}
+
+	function openReapproveConfirm(client) {
+		var id = String(client.id || "");
+		var body = [];
+		body.push(textWithStrong("将为已配对设备 ", id, " 重新设置配对凭据有效期，设备继续使用原有配对码即可自动领取。"));
+		var detail = node("div", "wv-modal-detail");
+		detail.appendChild(detailRow("设备 ID", id, true));
+		if (client.ip) detail.appendChild(detailRow("虚拟地址", String(client.ip), true));
+		if (client.pair_claim_hint) detail.appendChild(detailRow("核对码", String(client.pair_claim_hint).toUpperCase(), true));
+		body.push(detail);
+		body.push(modalNote("重新批准会重启网关服务，当前在线设备会短暂断开并自动重连；不会删除设备或撤销令牌。", false));
+
+		openModal({
+			title: "重新批准这台设备？",
+			icon: "check-circle",
+			tone: "amber",
+			body: body,
+			actions: [
+				{
+					label: "取消",
+					variant: "wv-btn-ghost",
+					autofocus: true,
+					onClick: function () {
+						closeModal(true);
+					}
+				},
+				{
+					label: "重新批准",
+					variant: "wv-btn-primary",
+					icon: "check",
+					onClick: function (button) {
+						doReapprove(id, button);
+					}
+				}
+			]
+		});
+	}
+
+	function doReapprove(id, button) {
+		if (state.modalBusy) return;
+		setModalBusy(button, "正在重新批准…");
+		postAction(reapproveUrl, id, 30000).then(function () {
+			state.modalBusy = false;
+			state.returnFocus = null;
+			closeModal(true);
+			showToast("已重新批准设备 " + id, false);
+			announce("已重新批准设备 " + id);
+		}, function (error) {
+			state.modalBusy = false;
+			state.returnFocus = null;
+			openActionError(error, "reapprove", id);
 		});
 	}
 
@@ -1077,10 +1201,10 @@
 		});
 	}
 
-	function doApprove(id, button) {
+	function doApprove(id, button, pairHint) {
 		if (state.modalBusy) return;
 		setModalBusy(button, "正在批准…");
-		postAction(approveUrl, id).then(function (result) {
+		postAction(approveUrl, id, 15000, pairHint ? { pair_hint: pairHint } : null).then(function (result) {
 			state.modalBusy = false;
 			state.returnFocus = null;
 			openSuccessModal(result, id);
@@ -1197,7 +1321,7 @@
 			message = "页面凭据已失效，请刷新整个页面后重试。";
 		}
 		var retryable = error && (error.code === "network" || error.code === "timeout" || (error.status && error.status >= 500));
-		var title = kind === "approve" ? "批准没有完成" : (kind === "remove" ? "删除没有完成" : "拒绝没有完成");
+		var title = kind === "approve" ? "批准没有完成" : (kind === "reapprove" ? "重新批准没有完成" : (kind === "remove" ? "删除没有完成" : "拒绝没有完成"));
 		var body = [node("p", "wv-modal-text", message)];
 		if (id) {
 			var detail = node("div", "wv-modal-detail");
@@ -1228,7 +1352,10 @@
 				icon: "refresh",
 				onClick: function (button) {
 					if (kind === "approve") {
-						doApprove(id, button);
+						var pendingEntry = (state.data && Array.isArray(state.data.pending)) ? state.data.pending.filter(function (item) { return String(item.id || "") === String(id); })[0] : null;
+						doApprove(id, button, pendingEntry && pendingEntry.pair_hint ? String(pendingEntry.pair_hint) : "");
+					} else if (kind === "reapprove") {
+						doReapprove(id, button);
 					} else if (kind === "remove") {
 						doRemove(id, button);
 					} else {

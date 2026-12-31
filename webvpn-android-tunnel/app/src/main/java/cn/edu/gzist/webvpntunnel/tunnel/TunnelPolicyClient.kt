@@ -9,6 +9,19 @@ import java.io.IOException
 class TunnelPolicyUnauthorizedException(message: String) : TunnelPolicyException(message)
 
 /**
+ * Transient policy-fetch failure: network error, 404/408/429 or 5xx. The
+ * caller may retry or fall back to the cached policy; it must never be
+ * treated as a revoked device credential.
+ */
+class TunnelPolicyRetryableException(
+    message: String,
+    val retryAfterSeconds: Int? = null,
+) : TunnelPolicyException(message)
+
+internal fun isRetryableGatewayStatus(code: Int): Boolean =
+    code == 404 || code == 408 || code == 429 || code in 500..599
+
+/**
  * Fetches the router-pushed tunnel policy from `GET <gatewayBase>config`
  * (the gateway sees `/wv/config`) with X-GZ-* request signing.
  */
@@ -50,7 +63,9 @@ object TunnelPolicyClient {
         val response = try {
             http.newCall(request).execute()
         } catch (e: IOException) {
-            throw TunnelPolicyException("拉取隧道策略失败：无法连接路由器网关（${e.message ?: "网络错误"}）")
+            throw TunnelPolicyRetryableException(
+                "拉取隧道策略失败：无法连接路由器网关（${e.message ?: "网络错误"}）",
+            )
         }
         response.use { resp ->
             if (resp.isRedirect) {
@@ -61,13 +76,27 @@ object TunnelPolicyClient {
             if (resp.code == 401) {
                 throw TunnelPolicyUnauthorizedException("设备认证失败（HTTP 401，可能已被路由器删除或令牌已失效），请重新配对")
             }
+            if (isRetryableGatewayStatus(resp.code)) {
+                val message = when (resp.code) {
+                    429 -> "拉取隧道策略失败：网关限流（HTTP 429）"
+                    else -> "拉取隧道策略失败：网关返回 HTTP ${resp.code}"
+                }
+                throw TunnelPolicyRetryableException(
+                    message,
+                    retryAfterSeconds = if (resp.code == 429) {
+                        parseRetryAfterSeconds(resp.header("Retry-After"))
+                    } else {
+                        null
+                    },
+                )
+            }
             if (resp.code != 200) {
                 throw TunnelPolicyException("拉取隧道策略失败：网关返回 HTTP ${resp.code}")
             }
             val body = try {
                 resp.body?.string().orEmpty()
             } catch (_: IOException) {
-                throw TunnelPolicyException("拉取隧道策略失败：读取网关响应失败")
+                throw TunnelPolicyRetryableException("拉取隧道策略失败：读取网关响应失败")
             }
             return@withContext TunnelPolicy.parseJson(body)
         }

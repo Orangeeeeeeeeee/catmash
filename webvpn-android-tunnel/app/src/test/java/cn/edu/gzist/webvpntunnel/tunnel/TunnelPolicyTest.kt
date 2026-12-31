@@ -9,7 +9,7 @@ import org.junit.Test
 
 class TunnelPolicyTest {
     private val validJson =
-        """{"version":1,"routes":["10.0.1.0/24","192.168.1.100/32"],"dns":["10.0.0.1"],"mtu":1400}"""
+        """{"version":1,"routes":["10.0.1.0/24","192.168.1.100/32"],"dns":["10.0.1.53"],"mtu":1400}"""
 
     @Test
     fun parsesValidPolicy() {
@@ -17,7 +17,7 @@ class TunnelPolicyTest {
 
         assertEquals(1, policy.version)
         assertEquals(listOf("10.0.1.0/24", "192.168.1.100/32"), policy.routes)
-        assertEquals(listOf("10.0.0.1"), policy.dns)
+        assertEquals(listOf("10.0.1.53"), policy.dns)
         assertEquals(1400, policy.mtu)
     }
 
@@ -220,11 +220,57 @@ class TunnelPolicyTest {
     }
 
     @Test
+    fun dnsOutsideRoutesIsRejected() {
+        val error = assertThrows(TunnelPolicyException::class.java) {
+            TunnelPolicy.parseJson(
+                """{"version":1,"routes":["10.0.1.0/24"],"dns":["10.0.0.1"],"mtu":1400}""",
+            )
+        }
+        assertTrue(error.message!!.contains("不在路由网段内"))
+    }
+
+    @Test
+    fun versionZeroNormalizesToOne() {
+        val zero = TunnelPolicy.parseJson(
+            """{"version":0,"routes":["10.0.1.0/24"],"mtu":1400}""",
+        )
+        val one = TunnelPolicy.parseJson(
+            """{"version":1,"routes":["10.0.1.0/24"],"mtu":1400}""",
+        )
+
+        assertEquals(1, zero.version)
+        assertEquals(one, zero.copy(version = 1))
+    }
+
+    @Test
+    fun reservedRoutesAreRejected() {
+        for (route in listOf("0.0.0.0/8", "127.0.0.0/8", "127.1.0.0/16", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32")) {
+            val error = assertThrows("route=$route", TunnelPolicyException::class.java) {
+                TunnelPolicy.parseJson(
+                    """{"version":1,"routes":["10.0.1.0/24","$route"],"mtu":1400}""",
+                )
+            }
+            assertTrue("route=$route msg=${error.message}", error.message!!.contains("保留网段"))
+        }
+    }
+
+    @Test
+    fun overlappingReservedRouteIsRejected() {
+        // A wide /4 route spans both 224/4 and 240/4 reserved space.
+        val error = assertThrows(TunnelPolicyException::class.java) {
+            TunnelPolicy.parseJson(
+                """{"version":1,"routes":["240.0.0.0/3"],"mtu":1400}""",
+            )
+        }
+        assertTrue(error.message!!.contains("保留网段"))
+    }
+
+    @Test
     fun toJsonRoundTripsAndIsCanonical() {
         val policy = TunnelPolicy(
             version = 3,
             routes = listOf("10.0.1.0/24", "192.168.1.100/32"),
-            dns = listOf("10.0.0.1"),
+            dns = listOf("10.0.1.53"),
             mtu = 1380,
         )
 
@@ -238,11 +284,11 @@ class TunnelPolicyTest {
     @Test
     fun extraFieldsAreIgnoredAndRoutesAreNormalized() {
         val policy = TunnelPolicy.parseJson(
-            """{"version":1,"routes":[" 10.0.1.0/24 ","10.1.1.5/16"],"dns":[" 10.0.0.1 "],"mtu":1400,"future":true}""",
+            """{"version":1,"routes":[" 10.0.1.0/24 ","10.1.1.5/16"],"dns":[" 10.1.2.3 "],"mtu":1400,"future":true}""",
         )
 
         assertEquals(listOf("10.0.1.0/24", "10.1.0.0/16"), policy.routes)
-        assertEquals(listOf("10.0.0.1"), policy.dns)
+        assertEquals(listOf("10.1.2.3"), policy.dns)
     }
 
     @Test(expected = TunnelPolicyException::class)

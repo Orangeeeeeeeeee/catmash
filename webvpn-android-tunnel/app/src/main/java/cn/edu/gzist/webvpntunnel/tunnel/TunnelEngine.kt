@@ -43,6 +43,12 @@ import kotlin.math.min
 
 private class UnauthorizedTunnelException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+private class RateLimitedTunnelException(
+    message: String,
+    val retryAfterSeconds: Long?,
+    cause: Throwable? = null,
+) : IOException(message, cause)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 object TunnelEngine {
     private const val PATH_WEBSOCKET = "/wv/ws"
@@ -52,12 +58,8 @@ object TunnelEngine {
     private const val RECONNECT_MAX_MS = 5_000L
     private const val SESSION_STABLE_MS = 30_000L
     private const val WS_PING_INTERVAL_SECONDS = 25L
-    private const val MAX_BATCH_PACKETS = 256
-    private const val MAX_BATCH_PLAIN_BYTES = 128 * 1024
-    private const val MAX_PACKET_BYTES = 65535
     private const val GCM_IV_BYTES = 12
     private const val GCM_TAG_BYTES = 16
-    private val droppedUplink = AtomicLong(0L)
 
     suspend fun run(prepared: PreparedTunnel, fd: ParcelFileDescriptor) {
         val input = FileInputStream(fd.fileDescriptor)
@@ -74,6 +76,8 @@ object TunnelEngine {
         val encKey = deriveKey(prepared.token, "enc")
         val macKey = deriveKey(prepared.token, "mac")
         val frames = Channel<ByteArray>(512)
+        // Session-scoped so a reconnect starts with a clean drop counter.
+        val droppedUplink = AtomicLong(0L)
         val wsHttp = prepared.http.newBuilder()
             .protocols(listOf(Protocol.HTTP_1_1))
             .pingInterval(WS_PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
@@ -85,7 +89,7 @@ object TunnelEngine {
         val runJob = currentCoroutineContext()[Job]
         engineScope.launch {
             try {
-                readTun(input, frames)
+                readTun(input, frames, droppedUplink)
             } finally {
                 if (currentCoroutineContext().isActive) runJob?.cancel()
             }
@@ -102,7 +106,7 @@ object TunnelEngine {
         }
     }
 
-    private fun readTun(input: FileInputStream, frames: Channel<ByteArray>) {
+    private fun readTun(input: FileInputStream, frames: Channel<ByteArray>, droppedUplink: AtomicLong) {
         val buf = ByteArray(MAX_PACKET_BYTES)
         while (!Thread.currentThread().isInterrupted) {
             val n = try {
@@ -145,6 +149,13 @@ object TunnelEngine {
                 // Device was removed or token revoked: stop reconnecting so we
                 // do not hammer the gateway or confuse the user.
                 throw e
+            } catch (e: RateLimitedTunnelException) {
+                currentCoroutineContext().ensureActive()
+                Log.w("TunnelEngine", "网关限流: ${e.message}")
+                e.retryAfterSeconds?.let { seconds ->
+                    // Honor Retry-After, bounded by the reconnect ceiling.
+                    backoff = maxOf(backoff, minOf(seconds * 1_000L, RECONNECT_MAX_MS))
+                }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 Log.w("TunnelEngine", "WebSocket 会话结束: ${e.message ?: e.javaClass.simpleName}")
@@ -210,10 +221,14 @@ object TunnelEngine {
         val random = SecureRandom()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val keySpec = SecretKeySpec(encKey, "AES")
+        var nextSeq = 1L
 
         fun flush() {
             if (batch.isEmpty()) return
-            val plain = encodeFrames(batch)
+            // Empty batches are never sent; every message carries the sequence
+            // number for this connection/direction.
+            val plain = encodeSeqFrames(nextSeq, batch)
+            nextSeq++
             val sealed = seal(cipher, keySpec, random, plain)
             batch.clear()
             batchBytes = 0
@@ -256,13 +271,39 @@ object TunnelEngine {
     ) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val keySpec = SecretKeySpec(encKey, "AES")
+        var expectedSeq = 1L
+        var invalidCount = 0L
+        var sourceSelfCount = 0L
+        var broadcastCount = 0L
+        var multicastCount = 0L
+        var otherDestinationCount = 0L
         for (bytes in listener.messages) {
             val plain = open(cipher, keySpec, bytes)
-            val packets = decodeFrames(plain)
+            // Sequence mismatch throws and fails the session so it reconnects.
+            val packets = decodeSeqFrames(plain, expectedSeq)
+            expectedSeq++
             for (pkt in packets) {
-                val trimmed = trimIpv4Packet(pkt, pkt.size) ?: continue
-                val dst = packetDst(trimmed) ?: continue
-                if (dst != virtualIP) continue
+                val trimmed = trimIpv4Packet(pkt, pkt.size)
+                val reason = if (trimmed == null) {
+                    DownlinkDropReason.INVALID_PACKET
+                } else {
+                    downlinkDropReason(trimmed, virtualIP)
+                }
+                if (reason != null) {
+                    val count = when (reason) {
+                        DownlinkDropReason.INVALID_PACKET -> ++invalidCount
+                        DownlinkDropReason.SOURCE_SELF -> ++sourceSelfCount
+                        DownlinkDropReason.BROADCAST_DESTINATION -> ++broadcastCount
+                        DownlinkDropReason.MULTICAST_DESTINATION -> ++multicastCount
+                        DownlinkDropReason.OTHER_DESTINATION -> ++otherDestinationCount
+                    }
+                    if (count == 1L || count % 100L == 0L) {
+                        Log.w("TunnelEngine", "下行丢弃 ${reason.name} 累计=$count")
+                    }
+                    continue
+                }
+                // Invalid packets are skipped without failing the session.
+                if (trimmed == null) continue
                 output.write(trimmed)
                 output.flush()
             }
@@ -304,10 +345,15 @@ object TunnelEngine {
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val error = if (response?.code == 401) {
-                UnauthorizedTunnelException("设备认证失败（可能已被路由器删除或令牌已失效），请重新配对", t)
-            } else {
-                IOException(
+            val code = response?.code
+            val error = when (code) {
+                401 -> UnauthorizedTunnelException("设备认证失败（可能已被路由器删除或令牌已失效），请重新配对", t)
+                429 -> RateLimitedTunnelException(
+                    "WebSocket 连接被限流（HTTP 429）: ${t.message ?: t.javaClass.simpleName}",
+                    parseRetryAfterSeconds(response.header("Retry-After"))?.toLong(),
+                    t,
+                )
+                else -> IOException(
                     "WebSocket 连接失败${response?.let { " (HTTP ${it.code})" } ?: ""}: ${t.message ?: t.javaClass.simpleName}",
                     t,
                 )
@@ -315,20 +361,6 @@ object TunnelEngine {
             if (!opened.isCompleted) opened.completeExceptionally(error)
             closed.complete(error)
         }
-    }
-
-    private fun trimIpv4Packet(buf: ByteArray, length: Int): ByteArray? {
-        if (length < 20 || (buf[0].toInt() ushr 4) != 4) return null
-        val ihl = (buf[0].toInt() and 0x0F) * 4
-        if (ihl < 20 || ihl > length) return null
-        val total = ((buf[2].toInt() and 0xFF) shl 8) or (buf[3].toInt() and 0xFF)
-        if (total < ihl || total > length) return null
-        return buf.copyOf(total)
-    }
-
-    private fun packetDst(pkt: ByteArray): String? {
-        if (pkt.size < 20) return null
-        return "${pkt[16].toInt() and 0xFF}.${pkt[17].toInt() and 0xFF}.${pkt[18].toInt() and 0xFF}.${pkt[19].toInt() and 0xFF}"
     }
 
     private fun deriveKey(token: String, label: String): ByteArray {
@@ -347,39 +379,6 @@ object TunnelEngine {
         if (blob.size < GCM_IV_BYTES + GCM_TAG_BYTES) throw IllegalArgumentException("密文过短")
         cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, blob, 0, GCM_IV_BYTES))
         return cipher.doFinal(blob, GCM_IV_BYTES, blob.size - GCM_IV_BYTES)
-    }
-
-    private fun encodeFrames(packets: List<ByteArray>): ByteArray {
-        var total = 0
-        for (p in packets) {
-            if (p.isEmpty() || p.size > 65535) throw IllegalArgumentException("数据包长度无效")
-            total += 2 + p.size
-        }
-        if (packets.size > MAX_BATCH_PACKETS || total > MAX_BATCH_PLAIN_BYTES) {
-            throw IllegalArgumentException("批次过大")
-        }
-        val out = java.io.ByteArrayOutputStream(total)
-        for (p in packets) {
-            out.write((p.size ushr 8) and 0xFF)
-            out.write(p.size and 0xFF)
-            out.write(p)
-        }
-        return out.toByteArray()
-    }
-
-    private fun decodeFrames(data: ByteArray): List<ByteArray> {
-        val out = ArrayList<ByteArray>()
-        var offset = 0
-        while (offset < data.size) {
-            if (data.size - offset < 2) throw IllegalArgumentException("帧不完整")
-            val n = ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
-            offset += 2
-            if (n == 0 || n > 65535 || data.size - offset < n) throw IllegalArgumentException("帧长度无效")
-            out.add(data.copyOfRange(offset, offset + n))
-            offset += n
-            if (out.size > MAX_BATCH_PACKETS) throw IllegalArgumentException("帧过多")
-        }
-        return out
     }
 
     private fun signedHeaders(

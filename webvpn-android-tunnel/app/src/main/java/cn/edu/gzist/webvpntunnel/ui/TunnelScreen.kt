@@ -75,18 +75,23 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.edu.gzist.webvpntunnel.R
 import cn.edu.gzist.webvpntunnel.data.LoginResponse
+import cn.edu.gzist.webvpntunnel.tunnel.PairPollBackoff
 import cn.edu.gzist.webvpntunnel.tunnel.TokenVerifyResult
 import cn.edu.gzist.webvpntunnel.tunnel.TunnelConfig
 import cn.edu.gzist.webvpntunnel.tunnel.TunnelPolicy
 import cn.edu.gzist.webvpntunnel.tunnel.TunnelServiceState
 import cn.edu.gzist.webvpntunnel.tunnel.TunnelVpnService
 import cn.edu.gzist.webvpntunnel.tunnel.WebVpnGatewaySession
+import cn.edu.gzist.webvpntunnel.tunnel.newPairCode
 import cn.edu.gzist.webvpntunnel.tunnel.displayVirtualIp
 import cn.edu.gzist.webvpntunnel.tunnel.normalizeVirtualIp
+import cn.edu.gzist.webvpntunnel.tunnel.pairHint as derivePairHint
+import cn.edu.gzist.webvpntunnel.tunnel.resolvePendingPairCode
 import cn.edu.gzist.webvpntunnel.ui.theme.TunnelPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -193,9 +198,14 @@ fun TunnelScreen(
     onRememberPasswordChange: (Boolean) -> Unit = {},
     onAutoLoginChange: (Boolean) -> Unit = {},
     autoLoginPending: Boolean = false,
-    // ref: reviewer.done.md L2-1 —— 仅在自动登录流程结束/校验提前返回时消费，取消时不清除
+    // Consumed only when the automatic login flow actually finishes or fails;
+    // a cancelled flow keeps the pending flag so the next Composition retries.
     onAutoLoginConsumed: () -> Unit = {},
     cachedPolicy: TunnelPolicy? = null,
+    identityNotice: String? = null,
+    pendingPairCode: String? = null,
+    onPendingPairCodeChange: (String) -> Unit = {},
+    onPendingPairCodeConsumed: () -> Unit = {},
 ) {
     val status by TunnelVpnService.status.collectAsState()
     val serviceState by TunnelVpnService.state.collectAsState()
@@ -221,11 +231,15 @@ fun TunnelScreen(
             scope = scope,
             onConfigChange = onConfigChange,
             onSettled = onAutoLoginConsumed,
+            pendingPairCode = pendingPairCode,
+            onPairCodeChange = onPendingPairCodeChange,
+            onPairCodeConsumed = onPendingPairCodeConsumed,
         )
     }
 
-    // ref: architect.md §3 TunnelScreen.kt —— 仅在首次启动时触发一次自动登录，不自动启动 VPN
-    // ref: reviewer.done.md L2-1 —— 旋转取消时 pending 保留，新 Composition 会补偿触发一次
+    // Trigger a single automatic login on first composition; never auto-start the VPN.
+    // A rotation cancels the flow while the pending flag stays set, so the new
+    // Composition compensates by triggering it once more.
     LaunchedEffect(Unit) {
         if (autoLoginPending) {
             checkPairing()
@@ -254,6 +268,9 @@ fun TunnelScreen(
             failed = failed,
             connecting = connecting,
             pairingLoading = pairing.isPairingLoading,
+            pairingHint = pairing.pairHint,
+            pairingMessage = pairing.pairingMessage,
+            identityNotice = identityNotice,
             onConnect = { onStart(config) },
             onDisconnect = onStop,
             onLogin = { page = PageLogin },
@@ -280,11 +297,14 @@ fun TunnelScreen(
             loginStatus = pairing.loginStatus,
             gatewayStatus = pairing.gatewayStatus,
             approvalStatus = pairing.approvalStatus,
+            pairingHint = pairing.pairHint,
+            identityNotice = identityNotice,
             rememberPassword = rememberPassword,
             autoLogin = autoLogin,
             onRememberPasswordChange = onRememberPasswordChange,
             onAutoLoginChange = onAutoLoginChange,
             onLogin = { checkPairing() },
+            onCancelPairing = { pairing.cancelPairing() },
             onBack = { page = PageSettings },
         )
 
@@ -352,6 +372,9 @@ private fun HomePage(
     failed: Boolean,
     connecting: Boolean,
     pairingLoading: Boolean,
+    pairingHint: String? = null,
+    pairingMessage: String? = null,
+    identityNotice: String? = null,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onLogin: () -> Unit,
@@ -386,6 +409,13 @@ private fun HomePage(
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    identityNotice?.let { IdentityNoticeCard(it) }
+                    if (pairingLoading) {
+                        PairingWaitingCard(
+                            pairHint = pairingHint,
+                            message = pairingMessage,
+                        )
+                    }
                     StatusCard(
                         visual = visual,
                         policy = policy,
@@ -412,6 +442,76 @@ private fun HomePage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun IdentityNoticeCard(message: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(TunnelPalette.WarningSoft)
+            .border(1.dp, TunnelPalette.Warning.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "设备身份已升级",
+            style = MaterialTheme.typography.titleMedium,
+            color = TunnelPalette.Warning,
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = TunnelPalette.TextSecondary,
+        )
+    }
+}
+
+@Composable
+private fun PairingWaitingCard(pairHint: String?, message: String?) {
+    TunnelCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = TunnelPalette.Accent,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "等待路由器审批",
+                style = MaterialTheme.typography.titleMedium,
+                color = TunnelPalette.TextPrimary,
+            )
+        }
+        if (pairHint != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "核对码",
+                style = MaterialTheme.typography.labelSmall,
+                color = TunnelPalette.TextSecondary,
+            )
+            Text(
+                text = "PAIR-$pairHint",
+                style = MaterialTheme.typography.titleLarge,
+                color = TunnelPalette.Accent,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "请在路由器管理页确认相同的 8 位核对码后再批准；保持本页打开会自动继续。",
+                style = MaterialTheme.typography.bodySmall,
+                color = TunnelPalette.TextSecondary,
+            )
+        }
+        if (!message.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = TunnelPalette.TextSecondary,
+            )
         }
     }
 }
@@ -617,6 +717,7 @@ private fun PairingStatusCard(
     loginStatus: PairingStepStatus,
     gatewayStatus: PairingStepStatus,
     approvalStatus: PairingStepStatus,
+    pairHint: String? = null,
 ) {
     TunnelCard {
         Text(
@@ -657,6 +758,31 @@ private fun PairingStatusCard(
             },
             status = approvalStatus,
         )
+        if (pairHint != null) {
+            HorizontalDivider(color = TunnelPalette.Border, thickness = 1.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "核对码",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TunnelPalette.TextSecondary,
+                )
+                Text(
+                    text = "PAIR-$pairHint",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TunnelPalette.Accent,
+                )
+                Text(
+                    text = "请在路由器管理页确认相同的 8 位核对码后再批准；批准后会自动继续。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TunnelPalette.TextSecondary,
+                )
+            }
+        }
     }
 }
 
@@ -769,7 +895,7 @@ private fun SettingsPage(
                     SettingsNavRow(
                         iconRes = R.drawable.ic_verified_user,
                         title = "关于 CatMash",
-                        subtitle = "CatMash · 版本 1.8.0",
+                        subtitle = "CatMash · 版本 1.9.0",
                         onClick = { onNavigate(PageAbout) },
                     )
                 }
@@ -789,11 +915,14 @@ private fun LoginPage(
     loginStatus: PairingStepStatus,
     gatewayStatus: PairingStepStatus,
     approvalStatus: PairingStepStatus,
+    pairingHint: String? = null,
+    identityNotice: String? = null,
     rememberPassword: Boolean,
     autoLogin: Boolean,
     onRememberPasswordChange: (Boolean) -> Unit,
     onAutoLoginChange: (Boolean) -> Unit,
     onLogin: () -> Unit,
+    onCancelPairing: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     PageScaffold(
@@ -801,10 +930,12 @@ private fun LoginPage(
         subtitle = "登录后获取路由器审批与访问令牌",
         onBack = onBack,
     ) {
+        identityNotice?.let { IdentityNoticeCard(it) }
         PairingStatusCard(
             loginStatus = loginStatus,
             gatewayStatus = gatewayStatus,
             approvalStatus = approvalStatus,
+            pairHint = pairingHint,
         )
 
         TunnelCard {
@@ -885,6 +1016,16 @@ private fun LoginPage(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        if (pairingLoading) {
+            TunnelButton(
+                text = "取消等待审批",
+                onClick = onCancelPairing,
+                enabled = true,
+                style = TunnelButtonStyle.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
         Text(
             text = "登录成功后需在路由器管理页同意本机审批请求；审批通过后自动保存访问令牌。验证码只在服务端要求时弹窗输入。",
             style = MaterialTheme.typography.bodySmall,
@@ -942,13 +1083,13 @@ private fun GatewayDevicePage(
                     value = config.clientID,
                     onValueChange = {},
                     label = "设备 ID",
-                    placeholder = "android-xxxxxxxx",
+                    placeholder = "android-<32 位十六进制>",
                     readOnly = true,
                     imeAction = ImeAction.Done,
                     supportingText = if (deviceIdCopied) {
                         "已复制设备 ID"
                     } else {
-                        "设备 ID 用于在路由器上识别本机审批请求（只读，可复制）"
+                        "设备 ID 为 128 位随机标识（android- 加 32 位小写十六进制），用于在路由器上识别本机审批请求（只读，可复制）"
                     },
                     trailingIcon = {
                         IconButton(
@@ -1118,7 +1259,7 @@ private fun AboutPage(onBack: () -> Unit) {
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.8.0"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.9.0"
     }
 
     PageScaffold(title = "关于", subtitle = "CatMash", onBack = onBack) {
@@ -1928,7 +2069,6 @@ private fun CaptchaDialog(
 // Pairing / login logic (kept behaviour-compatible with the previous UI)
 // ---------------------------------------------------------------------------
 
-// ref: reviewer.done.md L2-3 —— 提升为 internal 以便单元测试直接验证非法 URL 的异常恢复
 internal class PairingState {
     var captchaBitmap by mutableStateOf<Bitmap?>(null)
     var isCaptchaLoading by mutableStateOf(false)
@@ -1943,12 +2083,33 @@ internal class PairingState {
     var gatewayStatus by mutableStateOf(PairingStepStatus.Idle)
     var approvalStatus by mutableStateOf(PairingStepStatus.Idle)
 
+    /** 8-character verification code shown to the user (without the "PAIR-" prefix). */
+    var pairHint by mutableStateOf<String?>(null)
+
+    /** Pairing code currently in use; kept stable across retries until a token is claimed. */
+    var pairCode by mutableStateOf<String?>(null)
+
+    internal var pairingJob: Job? = null
+
     fun cancelCaptcha() {
         captchaDialogVisible = false
         captchaInput = ""
         captchaErrorMessage = null
         captchaError = null
         captchaBitmap = null
+    }
+
+    fun cancelPairing() {
+        val job = pairingJob
+        if (job != null) {
+            // The job's own finally resets isPairingLoading and the loading steps,
+            // so a new run can never overlap with the cancelled one.
+            job.cancel()
+        } else {
+            isPairingLoading = false
+            resetLoadingStepsOnCancel()
+            pairingMessage = "已取消等待审批，可重新发起配对（沿用同一配对码）"
+        }
     }
 }
 
@@ -1962,7 +2123,9 @@ private fun PairingState.startLoadCaptcha(config: TunnelConfig, scope: Coroutine
         try {
             val session = sessionFor(snapshot)
             captchaBitmap = null
-            val bytes = session.loadCaptcha()
+            // Always reload the login page first so the captcha id belongs to a
+            // fresh server-side session (the old page may already be consumed).
+            val bytes = session.loadCaptcha(forcePage = true)
             val bitmap = withContext(Dispatchers.IO) {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }
@@ -1988,6 +2151,9 @@ internal fun PairingState.startCheckPairing(
     scope: CoroutineScope,
     onConfigChange: (TunnelConfig) -> Unit,
     onSettled: () -> Unit = {},
+    pendingPairCode: String? = null,
+    onPairCodeChange: (String) -> Unit = {},
+    onPairCodeConsumed: () -> Unit = {},
 ) {
     if (isPairingLoading) return
     if (connected || connecting) {
@@ -2020,8 +2186,15 @@ internal fun PairingState.startCheckPairing(
     loginStatus = PairingStepStatus.Loading
     gatewayStatus = PairingStepStatus.Idle
     approvalStatus = PairingStepStatus.Idle
-    scope.launch {
-        runPairingCheck(snapshot, onConfigChange, onSettled)
+    pairingJob = scope.launch {
+        runPairingCheck(
+            snapshot = snapshot,
+            onConfigChange = onConfigChange,
+            onSettled = onSettled,
+            pendingPairCode = pendingPairCode,
+            onPairCodeChange = onPairCodeChange,
+            onPairCodeConsumed = onPairCodeConsumed,
+        )
     }
 }
 
@@ -2031,12 +2204,19 @@ private fun PairingState.resetPairingSteps() {
     approvalStatus = PairingStepStatus.Idle
 }
 
-// ref: reviewer.done.md L2-3 —— sessionFor 移入 try，非法 WebVPN URL 也走可恢复错误并复位 loading
-// ref: reviewer.done.md L2-1 —— 正常结束/校验提前返回才 onSettled，取消时保留 pending 交由新 Composition 重试
+private fun PairingState.resetLoadingStepsOnCancel() {
+    if (loginStatus == PairingStepStatus.Loading) loginStatus = PairingStepStatus.Idle
+    if (gatewayStatus == PairingStepStatus.Loading) gatewayStatus = PairingStepStatus.Idle
+    if (approvalStatus == PairingStepStatus.Loading) approvalStatus = PairingStepStatus.Idle
+}
+
 internal suspend fun PairingState.runPairingCheck(
     snapshot: TunnelConfig,
     onConfigChange: (TunnelConfig) -> Unit,
     onSettled: () -> Unit = {},
+    pendingPairCode: String? = null,
+    onPairCodeChange: (String) -> Unit = {},
+    onPairCodeConsumed: () -> Unit = {},
 ) {
     var loggedIn = false
     var session: WebVpnGatewaySession? = null
@@ -2046,14 +2226,24 @@ internal suspend fun PairingState.runPairingCheck(
         if (!loginWithCaptcha(session, snapshot, onConfigChange)) return
         loggedIn = true
         if (!verifyGateway(session, snapshot)) return
-        pollPairingApproval(session, snapshot, onConfigChange)
+        pollPairingApproval(
+            session = session,
+            snapshot = snapshot,
+            persistedPairCode = pendingPairCode,
+            onConfigChange = onConfigChange,
+            onPairCodeChange = onPairCodeChange,
+            onPairCodeConsumed = onPairCodeConsumed,
+        )
     } catch (e: CancellationException) {
         cancelled = true
+        resetLoadingStepsOnCancel()
+        pairingMessage = "已取消等待审批，可重新发起配对（沿用同一配对码）"
         throw e
     } catch (e: Exception) {
         markLoadingStepsFailed()
         pairingMessage = "配对失败：${e.message ?: e.javaClass.simpleName}"
     } finally {
+        pairingJob = null
         if (loggedIn) {
             session?.let { finishPairingSession(it) }
         }
@@ -2091,7 +2281,9 @@ private suspend fun PairingState.loginWithCaptcha(
         captchaError = null
         captchaDialogVisible = true
         val loaded = try {
-            val bytes = session.loadCaptcha()
+            // The login attempt consumed the previous captcha/page, so reload
+            // the login page before fetching a new captcha image.
+            val bytes = session.loadCaptcha(forcePage = true)
             withContext(Dispatchers.IO) {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }
@@ -2137,76 +2329,118 @@ private suspend fun PairingState.verifyGateway(
 private suspend fun PairingState.pollPairingApproval(
     session: WebVpnGatewaySession,
     snapshot: TunnelConfig,
+    persistedPairCode: String?,
     onConfigChange: (TunnelConfig) -> Unit,
+    onPairCodeChange: (String) -> Unit,
+    onPairCodeConsumed: () -> Unit,
 ) {
     pairingMessage = "路由器在线，正在提交审批请求…"
     approvalStatus = PairingStepStatus.Loading
     // If this device already holds a token, verify it via signed /wv/config
     // instead of polling /wv/pair/status (which only releases tokens once).
     if (snapshot.token.isNotBlank()) {
-        when (val verified = session.verifyToken(
-            snapshot.gatewayHost,
-            snapshot.gatewayPort,
-            snapshot.clientID,
-            snapshot.token,
-        )) {
-            is TokenVerifyResult.Valid -> {
-                approvalStatus = PairingStepStatus.Ok
-                val nextVip = verified.policy.virtualIp?.let { normalizeVirtualIp(it) } ?: snapshot.virtualIP
-                if (nextVip != snapshot.virtualIP) {
-                    onConfigChange(snapshot.copy(virtualIP = nextVip, captcha = ""))
+        val verifyBackoff = PairPollBackoff(initialMs = 1_000L, maxMs = 10_000L)
+        while (true) {
+            when (val verified = session.verifyToken(
+                snapshot.gatewayHost,
+                snapshot.gatewayPort,
+                snapshot.clientID,
+                snapshot.token,
+            )) {
+                is TokenVerifyResult.Valid -> {
+                    approvalStatus = PairingStepStatus.Ok
+                    val nextVip = verified.policy.virtualIp?.let { normalizeVirtualIp(it) } ?: snapshot.virtualIP
+                    if (nextVip != snapshot.virtualIP) {
+                        onConfigChange(snapshot.copy(virtualIP = nextVip, captcha = ""))
+                    }
+                    consumePairingCode(session, onPairCodeConsumed)
+                    pairingMessage = "审批通过，已取得访问令牌"
+                    return
                 }
-                pairingMessage = "审批通过，已取得访问令牌"
-                return
-            }
-            is TokenVerifyResult.Failed -> {
-                approvalStatus = PairingStepStatus.Failed
-                pairingMessage = verified.message
-                return
-            }
-            is TokenVerifyResult.Unauthorized -> {
-                // Token was revoked / device removed: fall through to fresh pairing.
+                is TokenVerifyResult.Failed -> {
+                    approvalStatus = PairingStepStatus.Failed
+                    pairingMessage = verified.message
+                    return
+                }
+                is TokenVerifyResult.Retryable -> {
+                    pairingMessage = "网络波动，正在重试校验访问令牌：${verified.message}"
+                    delay(verifyBackoff.nextDelayMs())
+                }
+                is TokenVerifyResult.Unauthorized -> {
+                    // Token was revoked / device removed: fall through to a fresh pairing.
+                    break
+                }
             }
         }
     }
-    for (attempt in 0 until 60) {
+    val code = resolvePendingPairCode(persistedPairCode, pairCode)
+    if (code != pairCode) {
+        pairCode = code
+    }
+    if (code != persistedPairCode) {
+        onPairCodeChange(code)
+    }
+    session.pairCode = code
+    pairHint = derivePairHint(code)
+    val strategy = PairPollStrategy(initialHint = pairHint)
+    pairingMessage = "审批请求已提交，等待管理员在路由器上批准…"
+    while (true) {
         val result = session.pairStatus(
             snapshot.gatewayHost,
             snapshot.gatewayPort,
             snapshot.clientID,
         )
-        if (result.error != null) {
-            approvalStatus = PairingStepStatus.Failed
-            pairingMessage = result.error
-            return
-        }
-        if (result.approved) {
-            if (result.token.isBlank()) {
-                approvalStatus = PairingStepStatus.Failed
-                pairingMessage = "路由器已通过，但返回的访问令牌为空"
+        when (val decision = strategy.onResult(result)) {
+            is PairPollDecision.Approved -> {
+                strategy.pairHint?.let { pairHint = it }
+                if (decision.token.isBlank()) {
+                    approvalStatus = PairingStepStatus.Failed
+                    pairingMessage = "路由器已通过，但返回的访问令牌为空"
+                    return
+                }
+                approvalStatus = PairingStepStatus.Ok
+                if (decision.virtualIp.isNotBlank()) {
+                    onConfigChange(
+                        snapshot.copy(
+                            token = decision.token,
+                            virtualIP = normalizeVirtualIp(decision.virtualIp) ?: snapshot.virtualIP,
+                            captcha = "",
+                        ),
+                    )
+                } else {
+                    onConfigChange(snapshot.copy(token = decision.token, captcha = ""))
+                }
+                consumePairingCode(session, onPairCodeConsumed)
+                pairingMessage = "审批通过，已取得访问令牌"
                 return
             }
-            approvalStatus = PairingStepStatus.Ok
-            onConfigChange(
-                snapshot.copy(
-                    token = result.token,
-                    virtualIP = if (result.virtualIp.isNotBlank()) {
-                        normalizeVirtualIp(result.virtualIp) ?: snapshot.virtualIP
-                    } else {
-                        snapshot.virtualIP
-                    },
-                    captcha = "",
-                ),
-            )
-            pairingMessage = "审批通过，已取得访问令牌"
-            return
+            is PairPollDecision.Retry -> {
+                strategy.pairHint?.let { pairHint = it }
+                pairingMessage = decision.message
+                delay(decision.delayMs)
+            }
+            is PairPollDecision.Stop -> {
+                strategy.pairHint?.let { pairHint = it }
+                approvalStatus = PairingStepStatus.Failed
+                pairingMessage = decision.message
+                return
+            }
         }
-        if (attempt == 0) {
-            pairingMessage = "审批请求已提交，等待路由器同意…"
-        }
-        delay(2000)
     }
-    pairingMessage = "审批请求已提交，但尚未在路由器同意；完成审批后请再次点击"
+}
+
+/**
+ * The token has been claimed (or verified): drop the persisted pending pairing
+ * code so the next pairing round starts with a fresh code and hint.
+ */
+private fun PairingState.consumePairingCode(
+    session: WebVpnGatewaySession,
+    onPairCodeConsumed: () -> Unit,
+) {
+    pairCode = null
+    pairHint = null
+    session.pairCode = newPairCode()
+    onPairCodeConsumed()
 }
 
 private fun PairingState.markLoadingStepsFailed() {

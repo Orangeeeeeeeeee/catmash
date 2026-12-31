@@ -92,7 +92,7 @@ func newTestServer(t *testing.T) (*Server, *fakeDevice, *httptest.Server) {
 		Policy: Policy{
 			Version: 2,
 			Routes:  []string{"192.168.1.0/24"},
-			DNS:     []string{"10.0.0.1"},
+			DNS:     []string{"192.168.1.1"},
 			MTU:     1400,
 		},
 	}, dev, log.New(io.Discard, "", 0))
@@ -178,9 +178,9 @@ func TestGatewayRejectsWrongSourceIP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeFrames: %v", err)
 	}
-	sealed, err := proto.Seal(ep.EncKey(), plain)
+	sealed, err := proto.SealSeq(ep.EncKey(), 1, plain)
 	if err != nil {
-		t.Fatalf("Seal: %v", err)
+		t.Fatalf("SealSeq: %v", err)
 	}
 	if err := conn.WriteMessage(websocket.BinaryMessage, sealed); err != nil {
 		t.Fatalf("WriteMessage: %v", err)
@@ -232,9 +232,9 @@ func TestGatewayDropsOutOfPolicyDestination(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeFrames: %v", err)
 	}
-	sealed, err := proto.Seal(ep.EncKey(), plain)
+	sealed, err := proto.SealSeq(ep.EncKey(), 1, plain)
 	if err != nil {
-		t.Fatalf("Seal: %v", err)
+		t.Fatalf("SealSeq: %v", err)
 	}
 	if err := conn.WriteMessage(websocket.BinaryMessage, sealed); err != nil {
 		t.Fatalf("WriteMessage blocked: %v", err)
@@ -251,9 +251,9 @@ func TestGatewayDropsOutOfPolicyDestination(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeFrames allowed: %v", err)
 	}
-	sealed, err = proto.Seal(ep.EncKey(), plain)
+	sealed, err = proto.SealSeq(ep.EncKey(), 2, plain)
 	if err != nil {
-		t.Fatalf("Seal allowed: %v", err)
+		t.Fatalf("SealSeq allowed: %v", err)
 	}
 	if err := conn.WriteMessage(websocket.BinaryMessage, sealed); err != nil {
 		t.Fatalf("WriteMessage allowed: %v", err)
@@ -328,7 +328,7 @@ func TestGatewayConfigEndpoint(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("decode policy: %v", err)
 	}
-	if got.Version != 2 || got.MTU != 1400 || len(got.Routes) != 1 || got.Routes[0] != "192.168.1.0/24" || len(got.DNS) != 1 || got.DNS[0] != "10.0.0.1" {
+	if got.Version != 2 || got.MTU != 1400 || len(got.Routes) != 1 || got.Routes[0] != "192.168.1.0/24" || len(got.DNS) != 1 || got.DNS[0] != "192.168.1.1" {
 		t.Fatalf("policy=%+v", got)
 	}
 	if got.VirtualIP != "10.200.0.2" {
@@ -347,7 +347,7 @@ func TestGatewayConfigVirtualIPIsolation(t *testing.T) {
 			{ID: "bob", Token: strings.Repeat("b", 32), IP: "10.200.0.10"},
 			{ID: "carol", Token: strings.Repeat("c", 32), IP: "10.200.0.11"},
 		},
-		Policy: Policy{Version: 2, Routes: []string{"192.168.1.0/24"}, DNS: []string{"10.0.0.1"}, MTU: 1400},
+		Policy: Policy{Version: 2, Routes: []string{"192.168.1.0/24"}, DNS: []string{"192.168.1.1"}, MTU: 1400},
 	}, dev, log.New(io.Discard, "", 0))
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -685,22 +685,34 @@ func TestPairStatusRecordsPendingAndOneTimeClaim(t *testing.T) {
 	claimCode := "0123456789abcdef0123456789abcdef"
 	claimHash := hashPairCode(claimCode)
 	baseNow := time.Now()
-	srv, err := NewServer(ServerConfig{
+	claimExpiry := baseNow.Add(5 * time.Minute).Unix()
+	cfgDir := t.TempDir()
+	serverCfg := ServerConfig{
 		Listen:      "127.0.0.1:0",
 		TUNAddr:     "10.200.0.1/24",
-		PendingFile: filepath.Join(t.TempDir(), "pending.json"),
+		PendingFile: filepath.Join(cfgDir, "pending.json"),
 		Clients: []ClientEntry{{
 			ID:               "alice",
 			Token:            testToken,
 			IP:               "10.200.0.2",
 			PairClaimHash:    claimHash,
-			PairClaimExpires: baseNow.Add(5 * time.Minute).Unix(),
+			PairClaimExpires: claimExpiry,
 		}},
 		Policy: Policy{Version: 1, Routes: []string{"192.168.1.0/24"}, MTU: 1400},
-	}, dev, log.New(io.Discard, "", 0))
+	}
+	configPath := filepath.Join(cfgDir, "gateway.json")
+	cfgData, err := json.Marshal(serverCfg)
+	if err != nil {
+		t.Fatalf("marshal server config: %v", err)
+	}
+	if err := os.WriteFile(configPath, cfgData, 0o600); err != nil {
+		t.Fatalf("write server config: %v", err)
+	}
+	srv, err := NewServer(serverCfg, dev, log.New(io.Discard, "", 0))
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
+	srv.SetConfigPath(configPath)
 	srv.now = func() time.Time { return baseNow }
 	hs := httptest.NewServer(srv.Handler())
 	defer func() {
@@ -726,11 +738,18 @@ func TestPairStatusRecordsPendingAndOneTimeClaim(t *testing.T) {
 		}
 	}
 	entries := loadPendingClients(srv.pendingFile)
-	if len(entries) != 1 || entries[0].ID != "android-test123" || entries[0].Count != 2 {
+	if len(entries) != 1 || entries[0].ID != "android-test123" {
 		t.Fatalf("pending entries=%+v", entries)
 	}
 	if entries[0].PairHash != claimHash {
 		t.Fatalf("pending pair_hash=%q want %q", entries[0].PairHash, claimHash)
+	}
+	// 同一 ID 的后续轮询在内存中聚合计数，磁盘最多每 5 秒合并写一次。
+	srv.pendingMu.Lock()
+	cached := srv.pendingCache["android-test123"]
+	srv.pendingMu.Unlock()
+	if cached == nil || cached.Count != 2 {
+		t.Fatalf("in-memory pending entry=%+v want count 2", cached)
 	}
 
 	// 无效 ID 不应写入待审批列表。
@@ -748,16 +767,36 @@ func TestPairStatusRecordsPendingAndOneTimeClaim(t *testing.T) {
 		t.Fatalf("wrong code status=%d body=%v", code, body)
 	}
 
-	// 正确配对码可一次性领取 token。
-	code, approved := pairStatusWithCode(t, hs.URL, "alice", claimCode)
-	if code != http.StatusOK || approved["approved"] != true || approved["token"] != testToken {
-		t.Fatalf("approved status=%d response=%v", code, approved)
+	// 正确配对码可领取 token；TTL 内重复领取必须幂等返回相同结果。
+	for i := 0; i < 3; i++ {
+		code, approved := pairStatusWithCode(t, hs.URL, "alice", claimCode)
+		if code != http.StatusOK || approved["approved"] != true || approved["token"] != testToken || approved["virtual_ip"] != "10.200.0.2" {
+			t.Fatalf("claim #%d status=%d response=%v", i, code, approved)
+		}
+		if approved["pair_hint"] != pairHintFor(claimHash) {
+			t.Fatalf("claim pair_hint=%v want %q", approved["pair_hint"], pairHintFor(claimHash))
+		}
+	}
+	// 成功领取后不删除配置中的 claim，TTL 内仍可重复领取。
+	cfg, err := LoadServerConfig(configPath)
+	if err != nil || len(cfg.Clients) != 1 || cfg.Clients[0].PairClaimHash != claimHash || cfg.Clients[0].Token != testToken || cfg.Clients[0].PairClaimExpires != claimExpiry {
+		t.Fatalf("claim cleared/changed on disk: cfg=%+v err=%v", cfg, err)
 	}
 
-	// 第二次使用同一配对码不得再次返回 token（一次性消费）。
-	code, replay := pairStatusWithCode(t, hs.URL, "alice", claimCode)
-	if code != http.StatusConflict || replay["token"] != nil {
-		t.Fatalf("second claim status=%d body=%v", code, replay)
+	// 配对码错误时返回 already_paired，且不能泄露配对码指纹。
+	code, wrong := pairStatusWithCode(t, hs.URL, "alice", "fedcba9876543210fedcba9876543210")
+	if code != http.StatusConflict || wrong["error"] != "already_paired" || wrong["token"] != nil || wrong["pair_hint"] != nil {
+		t.Fatalf("wrong code status=%d body=%v", code, wrong)
+	}
+
+	// 超过领取 TTL 后返回 410 pair_claim_expired，但保留 claim 供管理员重新批准。
+	baseNow = baseNow.Add(PairClaimTTL + time.Second)
+	code, expired := pairStatusWithCode(t, hs.URL, "alice", claimCode)
+	if code != http.StatusGone || expired["error"] != "pair_claim_expired" || expired["pair_hint"] != pairHintFor(claimHash) || expired["token"] != nil {
+		t.Fatalf("expired claim status=%d body=%v", code, expired)
+	}
+	if got := strings.TrimSpace(claimHash); got == "" {
+		t.Fatal("claim hash unexpectedly empty")
 	}
 }
 

@@ -91,6 +91,39 @@ func Open(key, blob []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
+// SeqHeaderBytes is the size of the per-message sequence prefix added in
+// protocol v2. Each WebSocket binary message carries 8-byte big-endian seq
+// (starting at 1, independently per direction and connection) before the
+// EncodeFrames payload, all inside the AES-GCM ciphertext.
+const SeqHeaderBytes = 8
+
+// SealSeq prefixes plaintext with the big-endian sequence number and encrypts
+// the result with Seal. It implements the protocol v2 data-plane message.
+func SealSeq(key []byte, seq uint64, plaintext []byte) ([]byte, error) {
+	buf := make([]byte, SeqHeaderBytes+len(plaintext))
+	binary.BigEndian.PutUint64(buf[:SeqHeaderBytes], seq)
+	copy(buf[SeqHeaderBytes:], plaintext)
+	return Seal(key, buf)
+}
+
+// OpenSeq decrypts a protocol v2 message and returns its sequence number and
+// the frame payload. Callers must verify that seq equals their expected
+// value; OpenSeq only rejects a missing or zero sequence number.
+func OpenSeq(key, blob []byte) (uint64, []byte, error) {
+	plain, err := Open(key, blob)
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(plain) < SeqHeaderBytes {
+		return 0, nil, errors.New("加密帧缺少序号")
+	}
+	seq := binary.BigEndian.Uint64(plain[:SeqHeaderBytes])
+	if seq == 0 {
+		return 0, nil, errors.New("加密帧序号无效")
+	}
+	return seq, plain[SeqHeaderBytes:], nil
+}
+
 // EncodeFrames serializes a batch of IP packets as repeated
 // [uint16 big-endian length][packet] entries.
 func EncodeFrames(packets [][]byte) ([]byte, error) {

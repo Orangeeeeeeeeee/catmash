@@ -12,7 +12,7 @@ import org.junit.Test
 class TunnelPolicyClientTest {
     private val fakeToken = "fake-token-for-test-0123456789abc"
     private val validBody =
-        """{"version":1,"routes":["10.0.1.0/24","192.168.1.100/32"],"dns":["10.0.0.1"],"mtu":1400}"""
+        """{"version":1,"routes":["10.0.1.0/24","192.168.1.100/32"],"dns":["10.0.1.53"],"mtu":1400}"""
 
     private fun httpClient(): OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
@@ -47,7 +47,7 @@ class TunnelPolicyClientTest {
 
         assertEquals(1, policy.version)
         assertEquals(listOf("10.0.1.0/24", "192.168.1.100/32"), policy.routes)
-        assertEquals(listOf("10.0.0.1"), policy.dns)
+        assertEquals(listOf("10.0.1.53"), policy.dns)
         assertEquals(1400, policy.mtu)
 
         val request = server.takeRequest()
@@ -150,10 +150,30 @@ class TunnelPolicyClientTest {
     }
 
     @Test
-    fun non200StatusIsTreatedAsFailure() = withServer { server ->
-        for (code in listOf(401, 403, 404, 500, 503)) {
+    fun unauthorizedStatusIsPermanent() = withServer { server ->
+        server.enqueue(MockResponse().setResponseCode(401).setBody("error"))
+        val error = assertThrows(TunnelPolicyUnauthorizedException::class.java) {
+            runBlocking {
+                TunnelPolicyClient.fetch(
+                    httpClient(),
+                    server.url("/http-18443/ENCRYPTED/wv/").toString(),
+                    "android-test1234",
+                    fakeToken,
+                )
+            }
+        }
+        assertTrue(error.message!!.contains("HTTP 401"))
+    }
+
+    @Test
+    fun retryableStatusesAreClassifiedAsRetryable() = withServer { server ->
+        for (code in listOf(404, 408, 429, 500, 503)) {
             server.enqueue(MockResponse().setResponseCode(code).setBody("error"))
-            val error = assertThrows(TunnelPolicyException::class.java) {
+            if (code == 408) {
+                // OkHttp transparently retries a 408 once, so queue a second reply.
+                server.enqueue(MockResponse().setResponseCode(code).setBody("error"))
+            }
+            val error = assertThrows(TunnelPolicyRetryableException::class.java) {
                 runBlocking {
                     TunnelPolicyClient.fetch(
                         httpClient(),
@@ -165,6 +185,44 @@ class TunnelPolicyClientTest {
             }
             assertTrue("code=$code msg=${error.message}", error.message!!.contains("HTTP $code"))
         }
+    }
+
+    @Test
+    fun rateLimitCarriesRetryAfterSeconds() = withServer { server ->
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(429)
+                .setHeader("Retry-After", "17")
+                .setBody("slow down"),
+        )
+        val error = assertThrows(TunnelPolicyRetryableException::class.java) {
+            runBlocking {
+                TunnelPolicyClient.fetch(
+                    httpClient(),
+                    server.url("/http-18443/ENCRYPTED/wv/").toString(),
+                    "android-test1234",
+                    fakeToken,
+                )
+            }
+        }
+        assertTrue(error.message!!.contains("429"))
+        assertEquals(17, error.retryAfterSeconds)
+    }
+
+    @Test
+    fun forbiddenStatusIsNonRetryableFailure() = withServer { server ->
+        server.enqueue(MockResponse().setResponseCode(403).setBody("error"))
+        val error = assertThrows(TunnelPolicyException::class.java) {
+            runBlocking {
+                TunnelPolicyClient.fetch(
+                    httpClient(),
+                    server.url("/http-18443/ENCRYPTED/wv/").toString(),
+                    "android-test1234",
+                    fakeToken,
+                )
+            }
+        }
+        assertTrue(error.message!!.contains("HTTP 403"))
     }
 
     @Test

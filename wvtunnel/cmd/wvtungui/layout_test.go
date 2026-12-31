@@ -52,6 +52,11 @@ func checkLayout(t *testing.T, W, H, dpi int) uiLayout {
 
 	assertInside(t, "info", l.info, frame)
 	assertInside(t, "infoHeader", l.infoHeader, l.info)
+	assertInside(t, "configBtn", l.configBtn, l.info)
+	assertPositive(t, "configBtn", l.configBtn)
+	if l.infoHeader.R > l.configBtn.L {
+		t.Fatalf("info header overlaps config button: header=%+v button=%+v", l.infoHeader, l.configBtn)
+	}
 	assertInside(t, "infoDivider", l.infoDivider, l.info)
 	for i, cell := range l.infoCells {
 		assertInside(t, "infoCell", cell, l.info)

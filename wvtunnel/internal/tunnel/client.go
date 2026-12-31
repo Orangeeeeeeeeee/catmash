@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -28,11 +29,19 @@ type Client struct {
 	dev       tundev.Device
 	ep        Gateway
 	virtualIP net.IP
+	subnet    *net.IPNet
 	encKey    []byte
 	logger    *log.Logger
+
+	invalidDrops  atomic.Uint64
+	rejectedDrops atomic.Uint64
 }
 
-func NewClient(dev tundev.Device, ep Gateway, virtualIP net.IP, encKey []byte, logger *log.Logger) (*Client, error) {
+// NewClient creates the tunnel data-plane client. An optional virtual subnet
+// may be supplied (the CIDR of virtualIP); it enables directed-broadcast
+// rejection on downlink packets. The gateway's gateway-distributed policy is
+// the only source of routes/DNS/MTU; this argument is only the local subnet.
+func NewClient(dev tundev.Device, ep Gateway, virtualIP net.IP, encKey []byte, logger *log.Logger, subnet ...*net.IPNet) (*Client, error) {
 	if dev == nil {
 		return nil, errors.New("缺少 TUN 设备")
 	}
@@ -49,10 +58,20 @@ func NewClient(dev tundev.Device, ep Gateway, virtualIP net.IP, encKey []byte, l
 	if logger == nil {
 		logger = log.Default()
 	}
+	var clientNet *net.IPNet
+	if len(subnet) > 0 && subnet[0] != nil {
+		netIP := subnet[0].IP.To4()
+		if netIP == nil || len(subnet[0].Mask) != net.IPv4len {
+			return nil, errors.New("无效的虚拟子网")
+		}
+		mask := append(net.IPMask(nil), subnet[0].Mask...)
+		clientNet = &net.IPNet{IP: append(net.IP(nil), netIP...), Mask: mask}
+	}
 	return &Client{
 		dev:       dev,
 		ep:        ep,
 		virtualIP: append(net.IP(nil), ip...),
+		subnet:    clientNet,
 		encKey:    append([]byte(nil), encKey...),
 		logger:    logger,
 	}, nil
@@ -106,7 +125,14 @@ func (c *Client) sessionLoop(ctx context.Context, frames <-chan []byte) error {
 			if errors.Is(err, ErrUnauthorized) {
 				return err
 			}
-			c.logger.Printf("WebSocket 连接中断，准备重连: %v", err)
+			if errors.Is(err, ErrRateLimited) {
+				// 429 is transient for this client (replay quota or a rate
+				// limiter in front of the gateway): keep retrying with the
+				// normal reconnect backoff, never permanently stop.
+				c.logger.Printf("网关限流（HTTP 429），将退避重连: %v", err)
+			} else {
+				c.logger.Printf("WebSocket 连接中断，准备重连: %v", err)
+			}
 		}
 		if time.Since(started) >= sessionStableAfter {
 			backoff = reconnectInitial
@@ -200,6 +226,7 @@ func (c *Client) writeLoop(ctx context.Context, conn Connection, frames <-chan [
 		flushCh = flushTimer.C
 	}
 
+	var nextSeq uint64 = 1
 	flush := func() error {
 		stopFlushTimer()
 		if len(batch) == 0 {
@@ -209,10 +236,11 @@ func (c *Client) writeLoop(ctx context.Context, conn Connection, frames <-chan [
 		if err != nil {
 			return err
 		}
-		sealed, err := proto.Seal(c.encKey, plain)
+		sealed, err := proto.SealSeq(c.encKey, nextSeq, plain)
 		if err != nil {
 			return err
 		}
+		nextSeq++
 		for i := range batch {
 			batch[i] = nil
 		}
@@ -261,6 +289,7 @@ func (c *Client) writeLoop(ctx context.Context, conn Connection, frames <-chan [
 }
 
 func (c *Client) readLoop(conn Connection) error {
+	var expectedSeq uint64 = 1
 	for {
 		messageType, data, err := conn.ReadMessage()
 		if err != nil {
@@ -270,10 +299,14 @@ func (c *Client) readLoop(conn Connection) error {
 		if messageType != websocket.BinaryMessage {
 			return fmt.Errorf("WebSocket 收到非二进制消息类型 %d", messageType)
 		}
-		plain, err := proto.Open(c.encKey, data)
+		seq, plain, err := proto.OpenSeq(c.encKey, data)
 		if err != nil {
 			return fmt.Errorf("解密下行数据失败: %w", err)
 		}
+		if seq != expectedSeq {
+			return fmt.Errorf("下行帧序号不连续: 收到 %d，期望 %d", seq, expectedSeq)
+		}
+		expectedSeq++
 		packets, err := proto.DecodeFrames(plain)
 		if err != nil {
 			return fmt.Errorf("解码下行数据失败: %w", err)
@@ -281,10 +314,34 @@ func (c *Client) readLoop(conn Connection) error {
 		for _, packet := range packets {
 			trimmed, ok := ipv4Packet(packet)
 			if !ok {
-				return errors.New("下行数据包含无效 IPv4 包")
+				// One malformed packet must not tear down the whole session;
+				// skip it, count it and throttle the log (same behavior as the
+				// Android client).
+				drops := c.invalidDrops.Add(1)
+				if drops == 1 || drops%100 == 0 {
+					c.logger.Printf("丢弃无效下行 IPv4 包 count=%d", drops)
+				}
+				continue
 			}
-			_, dst, ok := packetSrcDst(trimmed)
-			if !ok || !dst.Equal(c.virtualIP) {
+			src, dst, ok := packetSrcDst(trimmed)
+			if !ok {
+				drops := c.invalidDrops.Add(1)
+				if drops == 1 || drops%100 == 0 {
+					c.logger.Printf("丢弃无法解析地址的下行包 count=%d", drops)
+				}
+				continue
+			}
+			// Defense in depth: never accept a downlink packet claiming to
+			// originate from our own virtual IP, and never inject broadcast or
+			// multicast destinations into the client TUN.
+			if src.Equal(c.virtualIP) || c.isBroadcastOrMulticast(dst) {
+				drops := c.rejectedDrops.Add(1)
+				if drops == 1 || drops%100 == 0 {
+					c.logger.Printf("拒绝可疑下行包 src=%s dst=%s count=%d", src, dst, drops)
+				}
+				continue
+			}
+			if !dst.Equal(c.virtualIP) {
 				continue
 			}
 			if err := c.dev.WritePacket(trimmed); err != nil {
@@ -294,6 +351,38 @@ func (c *Client) readLoop(conn Connection) error {
 	}
 }
 
+func (c *Client) isBroadcastOrMulticast(dst net.IP) bool {
+	ip4 := dst.To4()
+	if ip4 == nil {
+		return false
+	}
+	if ip4.IsMulticast() || ip4.Equal(net.IPv4bcast) || ip4.IsUnspecified() {
+		return true
+	}
+	if c.subnet != nil {
+		network := c.subnet.IP.To4()
+		if network != nil && len(c.subnet.Mask) == net.IPv4len {
+			broadcast := make(net.IP, net.IPv4len)
+			for i := 0; i < net.IPv4len; i++ {
+				broadcast[i] = network[i] | ^c.subnet.Mask[i]
+			}
+			if ip4.Equal(broadcast) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// readTUN reads packets from the TUN device and forwards them to the
+// WebSocket writer.
+//
+// Difference from the Android client: Android's TunnelEngine uses a bounded
+// channel and drops packets when the uplink queue is full, while this Go
+// client blocks the single TUN reader until the frames channel has room (see
+// the select below), applying backpressure to the kernel instead of dropping.
+// Both behaviors are intentional; keep this comment in sync with any future
+// queueing change.
 func (c *Client) readTUN(ctx context.Context, frames chan<- []byte) error {
 	buf := make([]byte, proto.MaxPacketBytes)
 	for {

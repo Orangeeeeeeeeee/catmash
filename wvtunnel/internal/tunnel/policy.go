@@ -85,6 +85,9 @@ func FetchPolicy(ctx context.Context, client *http.Client, gatewayBaseURL, clien
 	if resp.StatusCode == http.StatusUnauthorized {
 		return ConfigResponse{}, fmt.Errorf("%w（策略接口 HTTP 401）", ErrUnauthorized)
 	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return ConfigResponse{}, fmt.Errorf("%w（策略接口 HTTP 429，Retry-After: %s）", ErrRateLimited, retryAfterText(resp))
+	}
 	if resp.StatusCode != http.StatusOK {
 		text := strings.TrimSpace(string(body))
 		if len(text) > 160 {
