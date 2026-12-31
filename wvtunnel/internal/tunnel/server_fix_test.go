@@ -151,6 +151,11 @@ func TestReplayTTLAndGlobalEviction(t *testing.T) {
 	if srv.replayTotal != maxReplayEntries {
 		t.Fatalf("replayTotal=%d want %d", srv.replayTotal, maxReplayEntries)
 	}
+	// Advance the clock so the fresh client's entry is strictly newer than
+	// the 8,192 entries above. Without this, equal expiry times make the
+	// global-victim choice depend on Go map iteration order, and the fresh
+	// entry itself can be evicted nondeterministically.
+	now = now.Add(time.Second)
 	// A ninth client still gets OK: the globally oldest entry is evicted.
 	if d := srv.checkReplay("fresh", "fresh-1"); d != replayOK {
 		t.Fatalf("fresh client decision=%v want OK (global LRU eviction)", d)
