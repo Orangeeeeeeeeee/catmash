@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import cn.edu.gzist.webvpntunnel.MainActivity
 import cn.edu.gzist.webvpntunnel.R
@@ -35,6 +36,8 @@ class TunnelVpnService : VpnService() {
         private const val TAG = "TunnelVpnService"
         private const val NOTIFICATION_CHANNEL_ID = "wvtun_vpn_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val MAX_AUTO_RELOGIN = 2
+        private const val RELOGIN_STABLE_MS = 5 * 60 * 1000L
         const val ACTION_START = "cn.edu.gzist.webvpntunnel.START"
         const val ACTION_STOP = "cn.edu.gzist.webvpntunnel.STOP"
 
@@ -119,46 +122,71 @@ class TunnelVpnService : VpnService() {
     }
 
     private suspend fun runTunnel(cfg: TunnelConfig) {
-        var fd: ParcelFileDescriptor? = null
-        var engineOwnsFd = false
-        try {
-            if (cfg.webvpnBaseUrl.isBlank() || cfg.gatewayHost.isBlank() || cfg.clientID.isBlank() || cfg.token.isBlank()) {
-                throw IllegalArgumentException("配置不完整，请先完成 WebVPN 登录、网关设置与路由器审批")
-            }
-            updateStatus("正在登录 WebVPN", TunnelServiceState.CONNECTING)
-            val policyCache = TunnelSettingsStore(
-                SharedPreferencesSettingsStorage(getSharedPreferences(TUNNEL_PREFS_NAME, MODE_PRIVATE)),
-                AndroidKeystoreCipher(),
-            )
-            val prepared = TunnelPreparer.prepare(cfg, policyCache) { msg ->
-                updateStatus(msg, TunnelServiceState.CONNECTING)
-                updateNotification(msg)
-            }
-            updatePolicy(prepared.policy)
-            updateVirtualIp(prepared.virtualIP)
-            updateStatus("正在建立 VPN", TunnelServiceState.CONNECTING)
-            fd = establish(prepared)
-            val warning = prepared.policyWarning
-            val runningText = if (warning != null) {
-                Log.w(TAG, warning)
-                "隧道运行中 · $warning"
-            } else {
-                "隧道运行中"
-            }
-            updateStatus(runningText, TunnelServiceState.CONNECTED)
-            updateNotification("已连接 · ${prepared.virtualIP.substringBefore('/')}")
-            engineOwnsFd = true
-            TunnelEngine.run(prepared, fd)
-        } catch (e: CancellationException) {
-            updateStatus("已停止", TunnelServiceState.STOPPED)
-            throw e
-        } catch (e: Exception) {
-            updateStatus("错误: ${e.message ?: e}", TunnelServiceState.ERROR)
-        } finally {
-            if (!engineOwnsFd) {
+        val policyCache = TunnelSettingsStore(
+            SharedPreferencesSettingsStorage(getSharedPreferences(TUNNEL_PREFS_NAME, MODE_PRIVATE)),
+            AndroidKeystoreCipher(),
+        )
+        var reloginAttempts = 0
+        while (true) {
+            var fd: ParcelFileDescriptor? = null
+            var engineOwnsFd = false
+            try {
+                if (cfg.webvpnBaseUrl.isBlank() || cfg.gatewayHost.isBlank() || cfg.clientID.isBlank() || cfg.token.isBlank()) {
+                    throw IllegalArgumentException("配置不完整，请先完成 WebVPN 登录、网关设置与路由器审批")
+                }
+                updateStatus("正在登录 WebVPN", TunnelServiceState.CONNECTING)
+                val prepared = TunnelPreparer.prepare(cfg, policyCache) { msg ->
+                    updateStatus(msg, TunnelServiceState.CONNECTING)
+                    updateNotification(msg)
+                }
+                updatePolicy(prepared.policy)
+                updateVirtualIp(prepared.virtualIP)
+                updateStatus("正在建立 VPN", TunnelServiceState.CONNECTING)
+                fd = establish(prepared)
+                val warning = prepared.policyWarning
+                val runningText = if (warning != null) {
+                    Log.w(TAG, warning)
+                    "隧道运行中 · $warning"
+                } else {
+                    "隧道运行中"
+                }
+                updateStatus(runningText, TunnelServiceState.CONNECTED)
+                updateNotification("已连接 · ${prepared.virtualIP.substringBefore('/')}")
+                engineOwnsFd = true
+                val engineStartedAt = SystemClock.elapsedRealtime()
                 try {
-                    fd?.close()
-                } catch (_: Exception) {
+                    TunnelEngine.run(prepared, fd)
+                    return
+                } catch (e: WebVpnSessionExpiredException) {
+                    // WebVPN sessions expire after a long idle/running period.
+                    // Close and rebuild the TUN after a fresh WebVPN login;
+                    // the token and virtual IP stay with the same router client.
+                    if (SystemClock.elapsedRealtime() - engineStartedAt >= RELOGIN_STABLE_MS) {
+                        reloginAttempts = 0
+                    }
+                    reloginAttempts++
+                    if (reloginAttempts > MAX_AUTO_RELOGIN) {
+                        throw IllegalStateException(
+                            "WebVPN 会话已过期，自动重新登录多次仍未恢复，请打开应用重新登录",
+                            e,
+                        )
+                    }
+                    Log.w(TAG, "WebVPN 会话已过期，开始自动重新登录（第 $reloginAttempts 次）")
+                    updateStatus("WebVPN 会话已过期，正在重新登录…", TunnelServiceState.CONNECTING)
+                    updateNotification("WebVPN 会话已过期，正在重新登录…")
+                }
+            } catch (e: CancellationException) {
+                updateStatus("已停止", TunnelServiceState.STOPPED)
+                throw e
+            } catch (e: Exception) {
+                updateStatus("错误: ${e.message ?: e}", TunnelServiceState.ERROR)
+                return
+            } finally {
+                if (!engineOwnsFd) {
+                    try {
+                        fd?.close()
+                    } catch (_: Exception) {
+                    }
                 }
             }
         }

@@ -8,7 +8,7 @@
 
 | 组件 | 版本 | 分发包（`dist/`） |
 | --- | --- | --- |
-| Android 客户端 | v1.9.0 | [webvpn-tunnel-android-v1.9.0.apk](dist/webvpn-tunnel-android-v1.9.0.apk) |
+| Android 客户端 | v1.9.1 | [webvpn-tunnel-android-v1.9.1.apk](dist/webvpn-tunnel-android-v1.9.1.apk) |
 | Windows GUI | v1.6.0 | [wvtunnel-win11-gui-v1.6.0.zip](dist/wvtunnel-win11-gui-v1.6.0.zip) |
 | Windows CLI | v1.5.0 | [wvtunnel-win11-v1.5.0.zip](dist/wvtunnel-win11-v1.5.0.zip) |
 | OpenWrt 网关 | v1.5.0 | [wvtunnel-router-arm64-v1.5.0.tar.gz](dist/wvtunnel-router-arm64-v1.5.0.tar.gz) |
@@ -19,7 +19,7 @@
 ## 仓库结构
 
 - `wvtunnel/`：Go 网关、Windows CLI/GUI、隧道协议、OpenWrt 模板与 LuCI 管理页（当前版本见上表）。
-- `webvpn-android-tunnel/`：Android 客户端 v1.9.0。
+- `webvpn-android-tunnel/`：Android 客户端 v1.9.1。
 - `webvpn-android/`：早期仅登录 WebVPN 门户的旧客户端，已归档、不再分发，说明见其 [README](webvpn-android/README.md)。
 - `docs/webvpn-enhancement-survey.md`：增强功能调研与现状快照（操作与安全边界以使用说明为准）。
 - `docs/screenshots/`、`design/catmash/*.png`：不随仓库分发，文档不引用这些截图；`dist/` 不随仓库分发，分发包链接仅在本地产物存在时可用。

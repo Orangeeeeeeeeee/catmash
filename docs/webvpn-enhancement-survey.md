@@ -2,14 +2,14 @@
 
 > **适用范围**：本文是架构与增强方向的现状快照，当前操作与安全边界以 [组网使用说明](../组网使用说明.md)、[wvtunnel/README.md](../wvtunnel/README.md) 为准。文中 `10.0.0.10`、`10.200.0.1/24`、`10.0.0.0/8`、`192.168.1.0/24` 等均为脱敏示例，部署时替换为真实 WebVPN 入口、路由器 LAN/WAN、TUN 网段、策略路由和 DNS；真实值只写入部署环境，不回填仓库。
 >
-> **版本基线**：Android v1.9.0、Windows GUI v1.6.0、Windows CLI v1.5.0、OpenWrt 网关 v1.5.0、LuCI v1.4.0，隧道协议 **v2**。旧协议 v1 客户端/网关不兼容，须同批升级。
+> **版本基线**：Android v1.9.1、Windows GUI v1.6.0、Windows CLI v1.5.0、OpenWrt 网关 v1.5.0、LuCI v1.4.0，隧道协议 **v2**。旧协议 v1 客户端/网关不兼容，须同批升级。
 
 ## 1. 当前系统状态
 
 ### 1.1 架构
 
 - 路由器 OpenWrt（示例 `10.0.0.10`）运行 `wvtun-gateway`，默认监听 `127.0.0.1:18443`，创建 `wvtun0`（示例 `10.200.0.1/24`）。远程 WebVPN 反向代理直连须显式修改 `listen` 并配置 `allowed_peers` 与防火墙源限制；控制面仍是明文 HTTP/WS，没有内置 TLS，反代链路存在 `pairCode`/token/`pair_hint` 泄露风险，优先本机反代、SSH 隧道或 TLS 终止。详见 [使用说明第 7 节](../组网使用说明.md)。
-- 客户端：Windows GUI v1.6.0 / CLI v1.5.0、Android v1.9.0。Windows 客户端配对成功后明文保存 WebVPN 密码（可删除该字段，启动时手工输入）；Android 使用 Keystore 加密保存。
+- 客户端：Windows GUI v1.6.0 / CLI v1.5.0、Android v1.9.1。Windows 客户端配对成功后明文保存 WebVPN 密码（可删除该字段，启动时手工输入）；Android 使用 Keystore 加密保存。Android v1.9.1 在 WebSocket 握手收到 3xx 时会重新登录 WebVPN、重新拉取策略并重建隧道。
 - 传输：客户端通过 WebVPN 的 `ws-18443` 路径连接网关签名 WebSocket `/wv/ws`。数据面为 AES-256-GCM，25 秒 Ping/Pong；协议 v2 每条二进制消息在加密前带 8 字节大端帧序号，接收端严格校验 `seq == expected`，用于防重放和乱序/丢帧检测，**不解决窃听**。旧 `/wv/up`、`/wv/down` HTTP 协议已删除。
 - 路由与策略：`gateway.json` 顶层 `policy` 配置 `routes`/`dns`/`mtu`，客户端在连接准备阶段调用一次 `GET /wv/config` 拉取；`dns` 必须位于 `routes` 内，当前 `dns` 留空。网关只按目的网段过滤上行包，不做端口过滤；`routes` 拒绝 `0.0.0.0/0`、重复网段和保留网段。客户端只缓存上次下发的策略，无缓存且拉取失败就拒绝建立隧道。
 - 配置：`gateway.json` 含 `policy`、`pending_file` 与已配对 `clients`；客户端 `wvtun.json` 不再接受本地 `routes`/`mtu`/`nas_ip`，策略缓存为 `<配置名>-policy.json`。`gateway.json`、`pending.json` 权限 `0600`，网关与 LuCI 使用 POSIX 文件锁，加锁失败 fail-closed。
@@ -120,7 +120,7 @@
 ## 6. 当前交付基线
 
 - `dist/` 不随公开仓库分发；以下分发包链接仅在本地发布产物存在时可用。
-- Android：[webvpn-tunnel-android-v1.9.0.apk](../dist/webvpn-tunnel-android-v1.9.0.apk)（versionCode 9）；使用说明见 [webvpn-android-tunnel/README.md](../webvpn-android-tunnel/README.md)。
+- Android：[webvpn-tunnel-android-v1.9.1.apk](../dist/webvpn-tunnel-android-v1.9.1.apk)（versionCode 10）；使用说明见 [webvpn-android-tunnel/README.md](../webvpn-android-tunnel/README.md)。
 - Windows GUI：[wvtunnel-win11-gui-v1.6.0.zip](../dist/wvtunnel-win11-gui-v1.6.0.zip)；CLI：[wvtunnel-win11-v1.5.0.zip](../dist/wvtunnel-win11-v1.5.0.zip)。
 - 网关：[wvtunnel-router-arm64-v1.5.0.tar.gz](../dist/wvtunnel-router-arm64-v1.5.0.tar.gz)；LuCI：[wvtunnel-luci-v1.4.0.tar.gz](../dist/wvtunnel-luci-v1.4.0.tar.gz)。
-- 协议 v2，客户端与网关必须同批升级；旧版不兼容。真实路由器、Android 与 Windows 实机的 v2 端到端验证仍待完成。
+- 协议 v2，客户端与网关必须同批升级；旧版不兼容。真实路由器与 Android 的 v2 端到端验证已完成，Windows 实机验证仍待完成。

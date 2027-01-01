@@ -895,7 +895,7 @@ private fun SettingsPage(
                     SettingsNavRow(
                         iconRes = R.drawable.ic_verified_user,
                         title = "关于 CatMash",
-                        subtitle = "CatMash · 版本 1.9.0",
+                        subtitle = "CatMash · 版本 1.9.1",
                         onClick = { onNavigate(PageAbout) },
                     )
                 }
@@ -1259,7 +1259,7 @@ private fun AboutPage(onBack: () -> Unit) {
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.9.0"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.9.1"
     }
 
     PageScaffold(title = "关于", subtitle = "CatMash", onBack = onBack) {

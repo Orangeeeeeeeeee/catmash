@@ -43,6 +43,11 @@ import kotlin.math.min
 
 private class UnauthorizedTunnelException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+internal class WebVpnSessionExpiredException(
+    message: String,
+    cause: Throwable? = null,
+) : IOException(message, cause)
+
 private class RateLimitedTunnelException(
     message: String,
     val retryAfterSeconds: Long?,
@@ -144,6 +149,11 @@ object TunnelEngine {
             try {
                 session(prepared, http, macKey, encKey, frames, output, virtualIP)
             } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebVpnSessionExpiredException) {
+                // The WebVPN reverse proxy no longer accepts the session
+                // cookie for a new WebSocket handshake. Let the service
+                // re-authenticate instead of retrying the same expired cookie.
                 throw e
             } catch (e: UnauthorizedTunnelException) {
                 // Device was removed or token revoked: stop reconnecting so we
@@ -345,21 +355,41 @@ object TunnelEngine {
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val code = response?.code
-            val error = when (code) {
-                401 -> UnauthorizedTunnelException("设备认证失败（可能已被路由器删除或令牌已失效），请重新配对", t)
-                429 -> RateLimitedTunnelException(
-                    "WebSocket 连接被限流（HTTP 429）: ${t.message ?: t.javaClass.simpleName}",
-                    parseRetryAfterSeconds(response.header("Retry-After"))?.toLong(),
-                    t,
-                )
-                else -> IOException(
-                    "WebSocket 连接失败${response?.let { " (HTTP ${it.code})" } ?: ""}: ${t.message ?: t.javaClass.simpleName}",
-                    t,
-                )
-            }
+            val error = classifyWebSocketFailure(response, t)
             if (!opened.isCompleted) opened.completeExceptionally(error)
             closed.complete(error)
+        }
+    }
+
+    /**
+     * Classifies a failed WebSocket handshake. HTTP 3xx normally means the
+     * WebVPN reverse proxy redirected to its login page because the WebVPN
+     * session expired; the service must log in again before reconnecting.
+     * A gateway 401 is different (our device token was rejected), so it must
+     * still stop immediately instead of triggering a login loop.
+     */
+    internal fun classifyWebSocketFailure(response: Response?, t: Throwable): IOException {
+        val code = response?.code
+        if (code != null && code in 300..399) {
+            return WebVpnSessionExpiredException(
+                "WebVPN 会话已过期（HTTP $code），需要重新登录",
+                t,
+            )
+        }
+        return when (code) {
+            401 -> UnauthorizedTunnelException(
+                "设备认证失败（可能已被路由器删除或令牌已失效），请重新配对",
+                t,
+            )
+            429 -> RateLimitedTunnelException(
+                "WebSocket 连接被限流（HTTP 429）: ${t.message ?: t.javaClass.simpleName}",
+                response?.header("Retry-After")?.let(::parseRetryAfterSeconds)?.toLong(),
+                t,
+            )
+            else -> IOException(
+                "WebSocket 连接失败${response?.let { " (HTTP ${it.code})" } ?: ""}: ${t.message ?: t.javaClass.simpleName}",
+                t,
+            )
         }
     }
 
