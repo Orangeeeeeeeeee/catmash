@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
         val defaults = TunnelConfig(
             username = "",
             password = "",
-            gatewayHost = "10.0.0.10",
+            gatewayHost = BuildConfig.DEFAULT_GATEWAY_HOST,
             clientID = "",
             token = "",
         )

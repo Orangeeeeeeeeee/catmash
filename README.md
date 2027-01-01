@@ -8,20 +8,22 @@
 
 | 组件 | 版本 | 分发包（`dist/`） |
 | --- | --- | --- |
-| Android 客户端 | v1.9.1 | [webvpn-tunnel-android-v1.9.1.apk](dist/webvpn-tunnel-android-v1.9.1.apk) |
+| Android 客户端 | v1.9.2 | [webvpn-tunnel-android-v1.9.2.apk](dist/webvpn-tunnel-android-v1.9.2.apk) |
 | Windows GUI | v1.6.0 | [wvtunnel-win11-gui-v1.6.0.zip](dist/wvtunnel-win11-gui-v1.6.0.zip) |
 | Windows CLI | v1.5.0 | [wvtunnel-win11-v1.5.0.zip](dist/wvtunnel-win11-v1.5.0.zip) |
 | OpenWrt 网关 | v1.5.0 | [wvtunnel-router-arm64-v1.5.0.tar.gz](dist/wvtunnel-router-arm64-v1.5.0.tar.gz) |
 | LuCI 管理页 | v1.4.0 | [wvtunnel-luci-v1.4.0.tar.gz](dist/wvtunnel-luci-v1.4.0.tar.gz) |
 
 > Android 签名统一：`dist/` 中所有 Android APK 与 Gradle 直接构建的 APK 使用同一调试证书（SHA-256 `e17489acbea89b7e0a1e046d0929f4bb0b172e264beaa831b2d6438f4699b63c`）。此前安装旧 `8e05a02e...` 签名预览包的设备需先卸载一次；统一签名后的版本之间可直接覆盖升级。
+>
+> Android 默认网关：发布构建通过 `-PwvtunDefaultGatewayHost` 注入部署网关主机并作为首次安装的默认值；公开源码回退值仍为脱敏示例 `10.0.0.10`，真实地址不写入仓库。
 
 分发包由发布流程生成在 `dist/`。该目录不随公开仓库分发，在公开仓库查看时上表相对链接不可用；请以本地发布产物或 Release 附件为准。部署步骤、配对流程、版本兼容与安全边界见 [组网使用说明.md](组网使用说明.md) 与 [wvtunnel/README.md](wvtunnel/README.md)。
 
 ## 仓库结构
 
 - `wvtunnel/`：Go 网关、Windows CLI/GUI、隧道协议、OpenWrt 模板与 LuCI 管理页（当前版本见上表）。
-- `webvpn-android-tunnel/`：Android 客户端 v1.9.1。
+- `webvpn-android-tunnel/`：Android 客户端 v1.9.2。
 - `webvpn-android/`：早期仅登录 WebVPN 门户的旧客户端，已归档、不再分发，说明见其 [README](webvpn-android/README.md)。
 - `docs/webvpn-enhancement-survey.md`：增强功能调研与现状快照（操作与安全边界以使用说明为准）。
 - `docs/screenshots/`、`design/catmash/*.png`：不随仓库分发，文档不引用这些截图；`dist/` 不随仓库分发，分发包链接仅在本地产物存在时可用。

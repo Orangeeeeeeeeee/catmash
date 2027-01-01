@@ -10,7 +10,7 @@
 - `internal/tundev`：Linux/Windows TUN 抽象。
 - `internal/clientapp`：客户端配置、策略缓存和启动流程。
 
-当前版本：**网关 v1.5.0、Windows CLI v1.5.0、Windows GUI v1.6.0、LuCI v1.4.0、Android v1.9.1**，隧道协议 **v2**。版本与协议兼容性见下文“版本与协议”。Android 工程与界面细节见 [webvpn-android-tunnel/README.md](../webvpn-android-tunnel/README.md)。
+当前版本：**网关 v1.5.0、Windows CLI v1.5.0、Windows GUI v1.6.0、LuCI v1.4.0、Android v1.9.2**，隧道协议 **v2**。版本与协议兼容性见下文“版本与协议”。Android 工程与界面细节见 [webvpn-android-tunnel/README.md](../webvpn-android-tunnel/README.md)。
 
 > 文档中的 `10.0.0.10`、`10.0.0.1`、`192.168.1.1`、`192.168.1.100`、`10.200.0.1/24`、`10.200.0.2`、`10.0.0.0/8`、`192.168.1.0/24` 以及 `<gateway_host>`、`<webvpn_proxy_ip>` 等均为**示例占位**，不是真实校内地址。部署时替换为真实 WebVPN 入口、路由器 LAN/WAN、TUN 网段、策略路由与 DNS，真实值只写入部署环境，不要回填仓库。
 

@@ -1,8 +1,8 @@
 # CatMash · GZIST WebVPN 组网客户端（Android）
 
-包名 `cn.edu.gzist.webvpntunnel`，当前版本 `1.9.1`（versionCode 10，debug 签名，用于试用），适用于 Android 8.0+（minSdk 26）。
+包名 `cn.edu.gzist.webvpntunnel`，当前版本 `1.9.2`（versionCode 11，debug 签名，用于试用），适用于 Android 8.0+（minSdk 26）。
 
-本应用是 CatMash 三端统一方案中的 Android 客户端：先登录学校 WebVPN，再通过 OpenWrt 路由器上的 `wvtun-gateway`，以签名 WebSocket `/wv/ws` 建立本地 TUN（`VpnService`）。路由、DNS、MTU 与虚拟 IP 由路由器决定（连接准备阶段调用 `GET /wv/config` 拉取一次，返回 `virtual_ip`），本应用不内置静态回退，只保留“上次下发的策略与虚拟 IP”。长期运行时 WebVPN 会话过期（WebSocket 重连握手收到 3xx）后，v1.9.1 会自动用当前登录信息重新登录并重建隧道；需要验证码/二次确认或重新登录失败时转入错误状态，需回前台处理。路由器网关部署与 Win11 客户端见 [`组网使用说明.md`](../组网使用说明.md)；界面规范见 [`docs/ui-design-system.md`](../docs/ui-design-system.md)；隧道协议与网关源码见 [`wvtunnel/README.md`](../wvtunnel/README.md)。
+本应用是 CatMash 三端统一方案中的 Android 客户端：先登录学校 WebVPN，再通过 OpenWrt 路由器上的 `wvtun-gateway`，以签名 WebSocket `/wv/ws` 建立本地 TUN（`VpnService`）。路由、DNS、MTU 与虚拟 IP 由路由器决定（连接准备阶段调用 `GET /wv/config` 拉取一次，返回 `virtual_ip`），本应用不内置静态回退，只保留“上次下发的策略与虚拟 IP”。长期运行时 WebVPN 会话过期（WebSocket 重连握手收到 3xx）后，v1.9.1 起会自动用当前登录信息重新登录并重建隧道；需要验证码/二次确认或重新登录失败时转入错误状态，需回前台处理。路由器网关部署与 Win11 客户端见 [`组网使用说明.md`](../组网使用说明.md)；界面规范见 [`docs/ui-design-system.md`](../docs/ui-design-system.md)；隧道协议与网关源码见 [`wvtunnel/README.md`](../wvtunnel/README.md)。
 
 ## 界面
 
@@ -18,8 +18,11 @@ CatMash 简洁风格（暖白背景、白色卡片、海军蓝文字、橙色强
 
 ## 使用流程
 
-1. 安装 `webvpn-tunnel-android-v1.9.1.apk`（本地发布产物或 Release 附件），打开应用。
+1. 安装 `webvpn-tunnel-android-v1.9.2.apk`（本地发布产物或 Release 附件），打开应用。
 2. 首页会随已保存的账号执行自动登录并检查审批（不会自动启动 VPN）。首次使用从首页进入「管理 WebVPN」→「WebVPN 登录」，填写账号与密码；「保存密码」「自动登录」可手动开关。服务端要求验证码时会弹窗，可点「换一张」。
+
+> **网关主机默认值**：首次安装或清除应用数据时，网关主机使用发布构建注入的部署网关地址；未注入的源码构建回退为脱敏示例 `10.0.0.10`。升级不会覆盖已保存值，可在「管理 WebVPN」→「网关与设备」确认或修改。真实地址不写入仓库。
+
 3. 点击「登录并申请审批」。客户端会登录 WebVPN、检查登录状态、检查路由器 `/wv/health`，再提交配对请求；设备 ID 为 `android-` 加 32 位小写十六进制（128 位随机数，持久保存），在「设置 → 网关与设备」中只读显示、可复制。旧版本短 ID 升级时会自动更换设备 ID，并清空旧 token、虚拟 IP 与待审批配对码，界面会提示需要重新配对。
 4. 在路由器 LuCI 的 `服务 → WebVPN 组网`（`/cgi-bin/luci/admin/services/wvtun`）批准该设备。管理员可在同一页面维护路由网段、DNS 与 MTU。配对页会显示 8 位核对码（服务端 `pair_hint`，无 `pair_hint` 时由本机配对码 SHA-256 前 8 位推导），与路由器上显示的核对码一致后批准；配对码在重试、页面重建与进程重启后保持不变，取得 token 后自动清除。
 5. 回到首页点击「连接」，在系统弹窗中允许 VPN（首次）。客户端会在连接前调用一次 `GET /wv/config`，获取路由器策略与已分配虚拟 IP，通过 `ws-18443` 路径连接 `/wv/ws`。若刚打开应用还未稳定，待首页状态就绪后再点连接。
@@ -30,7 +33,7 @@ CatMash 简洁风格（暖白背景、白色卡片、海军蓝文字、橙色强
 - 路由器已部署并运行 `wvtun-gateway` v1.5.0 或更新版本（`/etc/init.d/wvtun`），提供协议 v2 的 `/wv/health`、`/wv/ws` 与返回 `policy` + `virtual_ip` 的 `GET /wv/config`，且通过 WebVPN 可访问 `10.0.0.10:18443`。
 - 配对请求通过 WebVPN 会话提交，不需要手机直接连接校园网；只要设备能访问学校 WebVPN 即可登录并等待审批。
 - 配对通过后，策略修改会使网关重启；已连接客户端需断开重连才能再次拉取新策略与虚拟 IP。
-- 协议 v2 与协议 v1 不兼容：本版 Android 只能搭配网关 v1.5.0，旧客户端与旧网关不能混用；请使用 Android v1.9.1、网关 v1.5.0、LuCI v1.4.0 并同批升级。
+- 协议 v2 与协议 v1 不兼容：本版 Android 只能搭配网关 v1.5.0，旧客户端与旧网关不能混用；请使用 Android v1.9.2、网关 v1.5.0、LuCI v1.4.0 并同批升级。
 - 同一 WebVPN 账号不要同时运行多个客户端；单 WebVPN 账号多设备共享方案仍在计划中。
 
 ## 工程结构
@@ -63,7 +66,12 @@ CatMash 简洁风格（暖白背景、白色卡片、海军蓝文字、橙色强
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
+
+# 本地发布构建：注入真实默认网关主机（真实值不写入仓库）
+./gradlew testDebugUnitTest assembleDebug -PwvtunDefaultGatewayHost=<gateway-host>
 ```
+
+仓库内的默认回退值是脱敏占位 `10.0.0.10`；不传 `-PwvtunDefaultGatewayHost` 时源码构建使用该占位。发布 APK 应通过构建参数注入部署环境的网关主机；本工作区随包发布的 APK 已按实际网关注入。
 
 > 签名统一：`app/build/outputs/apk/debug/app-debug.apk` 就是分发用的 APK，统一使用标准 Android debug 证书（当前证书 SHA-256 `e17489acbea89b7e0a1e046d0929f4bb0b172e264beaa831b2d6438f4699b63c`），不要再用其他证书重签。其他构建机要复现同一签名时需复用同一把 debug keystore（不入库）。
 
@@ -87,8 +95,9 @@ env HOME=<toolchain-dir>/home \
 <toolchain-dir>/sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## v1.9.1 会话恢复与 v1.9.0 配对/数据面行为
+## v1.9.2 默认网关、v1.9.1 会话恢复与 v1.9.0 配对/数据面行为
 
+- **默认网关主机（v1.9.2）**：`BuildConfig.DEFAULT_GATEWAY_HOST` 在构建时由 `-PwvtunDefaultGatewayHost=<gateway-host>` 注入；首次安装/清除数据时作为网关主机的初始值，已保存的配置不受升级影响。仓库默认回退值仍为脱敏示例 `10.0.0.10`；本工作区发布 APK 使用部署环境的实际网关主机，构建参数不写入仓库。
 - **WebVPN 会话过期自动恢复（v1.9.1）**：长期运行后 WebSocket 重连握手收到 HTTP 3xx（WebVPN 反向代理重定向到登录页）时，`TunnelEngine` 抛出 `WebVpnSessionExpiredException`；`TunnelVpnService` 用当前配置重新登录 WebVPN、重新拉取策略、重建 TUN 并继续连接。连续 3xx 最多自动重建 2 次，超过后进入错误状态；会话稳定运行至少 5 分钟后重试计数清零。登录需要验证码/二次确认或失败时不会无限重试，状态显示错误，需要用户在应用内处理。
 - **配对生命周期**：`pairCode` 在配对会话、自动重试、Activity 重建与进程重启内保持不变（Keystore 加密持久化），仅在成功领取 token 后清除；401/410/409/429/5xx/网络错误按类型处理，不再固定 60×2s 超时卡在 Loading。`pending / 410 pair_claim_expired / 409 pair_code_conflict` 继续轮询并提示（410 需管理员重新批准）；`409 already_paired / pair_code_conflict` 明确提示且不换码；`401` 与明确的永久失败才停止。成功、失败、取消都会复位 `approvalStatus`。
 - **错误分类**：策略拉取、WebSocket 与配对中的 429/5xx/408/网络错误可重试；只有 401 视为设备失效（需要重新配对），429 不会被当作 Unauthorized。
@@ -100,8 +109,9 @@ env HOME=<toolchain-dir>/home \
 
 在 Android 17 测试平板（2272×3408，400 dpi，无线 ADB 地址 `<adb-device>:5555`）上：
 
-- **v1.9.0（2026-12-31，网关 v1.5.0 + LuCI v1.4.0）**：真实 WebVPN 与真实路由器联合验证通过。配对页显示 8 位核对码，管理员批准后自动领取 token；通知权限允许后连接成功，网关显示 `下发隧道策略 client=<device> virtual_ip=<vip> version=2 routes=3 dns=0 mtu=1400`。首页显示“已连接 / 在线 / 策略版本 v2”，只读展示虚拟 IP、3 条路由、MTU 1400 与账户审批摘要；`ip route get` 对 10/8 目标、`www.gzist.edu.cn` 所在网段和 NAS 均走 `tun0`；`ping 10/8 目标` 2/2，`ping www.gzist.edu.cn` 解析地址 2/2，NAS HTTP 200，`www.gzist.edu.cn` 经隧道返回 302。
+- **v1.9.2（2027-01-01）**：使用 `-PwvtunDefaultGatewayHost` 注入部署网关主机后重新构建（versionCode 11，签名 `e17489ac...`）并安装到平板；清除应用数据后，在「设置 → 网络 → 网关与设备」确认网关主机默认值已等于注入的部署地址、端口 18443，版本页显示 1.9.2。源码不传该参数时仍回退到脱敏占位 `10.0.0.10`。本轮未重新登录 WebVPN/重新配对，连接流程沿用 v1.9.1 验证。
 - **v1.9.1（2027-01-01，网关 v1.5.0 + LuCI v1.4.0）**：复现 v1.9.0 长期运行后 WebSocket 握手收到 HTTP 302 而界面仍显示“已连接”的问题；v1.9.1 将该握手结果识别为 WebVPN 会话过期。已在平板上确认：重装/强制停止后应用能用保存的 WebVPN 凭据自动登录并验证审批；连接后策略 v2、3 条路由、MTU 1400、虚拟 IP 不变，`ping` 与 NAS HTTP 200 正常。完整“运行到会话过期→收到 302→自动重新登录并恢复”的现场路径尚未重新等待整个过期周期实测，302/401/429/网络错误的分类由单元测试覆盖。
+- **v1.9.0（2026-12-31，网关 v1.5.0 + LuCI v1.4.0）**：真实 WebVPN 与真实路由器联合验证通过。配对页显示 8 位核对码，管理员批准后自动领取 token；通知权限允许后连接成功，网关显示 `下发隧道策略 client=<device> virtual_ip=<vip> version=2 routes=3 dns=0 mtu=1400`。首页显示“已连接 / 在线 / 策略版本 v2”，只读展示虚拟 IP、3 条路由、MTU 1400 与账户审批摘要；`ip route get` 对 10/8 目标、`www.gzist.edu.cn` 所在网段和 NAS 均走 `tun0`；`ping 10/8 目标` 2/2，`ping www.gzist.edu.cn` 解析地址 2/2，NAS HTTP 200，`www.gzist.edu.cn` 经隧道返回 302。
 - **v1.8.0（2026-12-30，网关 v1.3.0 + LuCI v1.2.0）**：连接成功；网关日志 `下发隧道策略 client=android-device01 virtual_ip=10.200.0.4 version=1 routes=2 dns=0 mtu=1400`。首页“已连接 / 在线 / 当前出口 10.0.0.10:18443”，连接信息显示虚拟 IP `10.200.0.4`、DNS `—`、MTU 1400、路由数量 2、策略版本 v1、账户审批已通过。`ip route get 10.0.1.10` 走 `tun0 table tun0 src 10.200.0.4`；`ping 10.0.1.10` 2/2（28.866/40.280/51.695 ms）；`ping 192.168.1.100` 2/2（19.884/24.491/29.098 ms）。
 - **v1.8.0 UI**：首页只保留连接状态/连接信息与主操作；设置分「账户 / 网络 / 其他」；WebVPN 登录页可登录并申请审批，验证码以弹窗出现；网关与设备页设备 ID 与虚拟 IP 均为只读；隧道策略页只读展示下发值。94 项单元测试 0 失败、1 跳过。
 - **v1.7.0 历史阶段（网关 v1.2.0）**：策略下发与网关过滤端到端验证通过——策略 `10.0.0.0/8` + `192.168.1.0/24`、`dns` 为空、MTU 1400；`ip route get 10.0.1.10` 走 `tun0`；`ping 10.0.1.10` 2/2（21.989/32.105/42.221 ms）；UI 显示“上次缓存版本 v1，2 条路由，MTU 1400”；82 项单元测试 0 失败、1 跳过。
@@ -115,7 +125,7 @@ env HOME=<toolchain-dir>/home \
 - 统一调试签名，仅用于试用：`dist/` 中所有 Android APK 与 Gradle 构建产物使用同一证书（SHA-256 `e17489acbea89b7e0a1e046d0929f4bb0b172e264beaa831b2d6438f4699b63c`）。此前安装过旧 `8e05a02e...` 签名预览包的设备需先卸载一次；统一签名后的版本之间可直接覆盖升级。正式分发前应改用受保护的发布密钥。
 - 配置、密码和 token 会加密保存在本机（Android Keystore AES-256-GCM，`tunnel_prefs`）；默认开启保存密码和自动登录，可手动关闭；验证码不保存；关闭保存密码会删除密码密文并禁用自动登录。`allowBackup=false`，密文不进入系统备份。自动登录只登录并检查路由器审批，不自动启动 VPN；升级/换机后因 Keystore 密钥不可迁移，需要重新输入密码。
 - 配对需要设备能访问学校 WebVPN，且路由器网关版本不低于 v1.5.0（协议 v2；`/wv/config` 返回 `policy` 与 `virtual_ip`）。协议 v1 的旧客户端/旧网关与本版不兼容，需同批升级。
-- v1.9.1 在 v1.9.0 基础上增加了 WebVPN 会话过期的自动重新登录与 TUN 重建；协议 v2、pair_hint、配对重试、帧序号与策略下发已在真实设备、真实 WebVPN 和 v1.5.0 网关上联调通过；Windows 与 Linux 客户端仍未做真实 Windows 测试。
+- v1.9.2 在 v1.9.1 基础上把 Android 发布包的默认网关主机改为构建时注入的部署值（源码默认保持脱敏占位）；v1.9.1 增加了 WebVPN 会话过期的自动重新登录与 TUN 重建。协议 v2、pair_hint、配对重试、帧序号与策略下发已在真实设备、真实 WebVPN 和 v1.5.0 网关上联调通过；Windows 与 Linux 客户端仍未做真实 Windows 测试。
 - 只支持 IPv4。路由、DNS、MTU 与虚拟 IP 完全由网关决定；客户端没有本地路由/虚拟 IP 编辑，也没有内置静态回退。从未拉取到策略或从未获得路由器分配的虚拟 IP 时拒绝建立隧道。
 - 策略拉取失败但有缓存时，会提示并沿用上次下发的策略；成功拉取后覆盖缓存。
 - 虚拟 IP 只由路由器分配并随 `/wv/config` 下发；本机仅缓存上次下发值用于展示/断网重连。首次配对或网络变化后若网关尚未分配，首页显示“未分配”且不能连接。

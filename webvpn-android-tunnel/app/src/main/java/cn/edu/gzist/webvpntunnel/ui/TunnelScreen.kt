@@ -895,7 +895,7 @@ private fun SettingsPage(
                     SettingsNavRow(
                         iconRes = R.drawable.ic_verified_user,
                         title = "关于 CatMash",
-                        subtitle = "CatMash · 版本 1.9.1",
+                        subtitle = "CatMash · 版本 1.9.2",
                         onClick = { onNavigate(PageAbout) },
                     )
                 }
@@ -1060,7 +1060,7 @@ private fun GatewayDevicePage(
                     value = config.gatewayHost,
                     onValueChange = { onConfigChange(config.copy(gatewayHost = it)) },
                     label = "网关主机",
-                    placeholder = "10.0.0.10",
+                    placeholder = "网关 IP 或域名",
                     keyboardType = KeyboardType.Text,
                     imeAction = ImeAction.Next,
                 )
@@ -1259,7 +1259,7 @@ private fun AboutPage(onBack: () -> Unit) {
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.9.1"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.9.2"
     }
 
     PageScaffold(title = "关于", subtitle = "CatMash", onBack = onBack) {

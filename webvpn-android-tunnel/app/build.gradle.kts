@@ -4,6 +4,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Keep the checked-in fallback sanitized. Real deployments inject the gateway
+// host for local release builds:
+//   gradle ... -PwvtunDefaultGatewayHost=<gateway-host>
+val defaultGatewayHost = (findProperty("wvtunDefaultGatewayHost") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "10.0.0.10"
+require(defaultGatewayHost.none { ch -> ch == '"' || ch == '\\' || ch.isWhitespace() }) {
+    "wvtunDefaultGatewayHost 不能包含引号、反斜线或空白"
+}
+
 android {
     namespace = "cn.edu.gzist.webvpntunnel"
     compileSdk = 35
@@ -12,8 +23,9 @@ android {
         applicationId = "cn.edu.gzist.webvpntunnel"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.9.1"
+        versionCode = 11
+        versionName = "1.9.2"
+        buildConfigField("String", "DEFAULT_GATEWAY_HOST", "\"$defaultGatewayHost\"")
     }
 
     buildTypes {
@@ -37,6 +49,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
