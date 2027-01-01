@@ -14,6 +14,8 @@
 | OpenWrt 网关 | v1.5.0 | [wvtunnel-router-arm64-v1.5.0.tar.gz](dist/wvtunnel-router-arm64-v1.5.0.tar.gz) |
 | LuCI 管理页 | v1.4.0 | [wvtunnel-luci-v1.4.0.tar.gz](dist/wvtunnel-luci-v1.4.0.tar.gz) |
 
+> Android 签名统一：`dist/` 中所有 Android APK 与 Gradle 直接构建的 APK 使用同一调试证书（SHA-256 `e17489acbea89b7e0a1e046d0929f4bb0b172e264beaa831b2d6438f4699b63c`）。此前安装旧 `8e05a02e...` 签名预览包的设备需先卸载一次；统一签名后的版本之间可直接覆盖升级。
+
 分发包由发布流程生成在 `dist/`。该目录不随公开仓库分发，在公开仓库查看时上表相对链接不可用；请以本地发布产物或 Release 附件为准。部署步骤、配对流程、版本兼容与安全边界见 [组网使用说明.md](组网使用说明.md) 与 [wvtunnel/README.md](wvtunnel/README.md)。
 
 ## 仓库结构

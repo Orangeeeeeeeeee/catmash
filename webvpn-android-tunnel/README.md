@@ -65,6 +65,8 @@ CatMash 简洁风格（暖白背景、白色卡片、海军蓝文字、橙色强
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
+> 签名统一：`app/build/outputs/apk/debug/app-debug.apk` 就是分发用的 APK，统一使用标准 Android debug 证书（当前证书 SHA-256 `e17489acbea89b7e0a1e046d0929f4bb0b172e264beaa831b2d6438f4699b63c`），不要再用其他证书重签。其他构建机要复现同一签名时需复用同一把 debug keystore（不入库）。
+
 最近一次结果：**154 项单元测试，153 项通过、1 项跳过、0 失败**（跳过项为需要显式启用的真实网关联调测试；`testDebugUnitTest assembleDebug` 构建成功）。测试覆盖 AES-CFB 固定向量、登录页隐藏域解析、登录响应解析、MockWebServer 下的 `/login → /do-login → /do-confirm-login` 握手、`TunnelSettingsStore` 的加密持久化/开关/原子写入/旧设备 ID 升级/待审批配对码语义、`TunnelViewModel` 的自动登录 pending 语义、`PairingRecoveryTest` 的异常恢复与取消重试语义、配对状态码分类（200/410/409/429/408/5xx/401）、配对退避与轮询决策（重试不换码）、128 位设备 ID 生成与校验、策略解析（DNS 必须在 routes 内、保留网段拒绝、版本 0 归一化为 1）、虚拟 IP 校验与只读展示、策略拉取的 401/429/5xx 分类、缓存兜底与“无缓存/无虚拟 IP 拒绝连接”语义，以及隧道帧 v2 序号、空批不发、下行来源/广播/组播过滤、WebSocket 握手 3xx（WebVPN 会话过期）与 401/429/网络错误分类及 `TunnelJobCoordinator` 换代竞态语义。
 
 本工作区当前工具链在 `<toolchain-dir>`（路径含空格/中文的工作区无法直接作为 SDK 安装目录）：
@@ -110,7 +112,7 @@ env HOME=<toolchain-dir>/home \
 
 ## 已知限制
 
-- debug 签名，仅用于试用；为兼容从 v1.8.0 覆盖升级，分发包使用旧版 debug 证书（SHA-256 `8e05a02e...`），不是正式发布签名。
+- 统一调试签名，仅用于试用：`dist/` 中所有 Android APK 与 Gradle 构建产物使用同一证书（SHA-256 `e17489acbea89b7e0a1e046d0929f4bb0b172e264beaa831b2d6438f4699b63c`）。此前安装过旧 `8e05a02e...` 签名预览包的设备需先卸载一次；统一签名后的版本之间可直接覆盖升级。正式分发前应改用受保护的发布密钥。
 - 配置、密码和 token 会加密保存在本机（Android Keystore AES-256-GCM，`tunnel_prefs`）；默认开启保存密码和自动登录，可手动关闭；验证码不保存；关闭保存密码会删除密码密文并禁用自动登录。`allowBackup=false`，密文不进入系统备份。自动登录只登录并检查路由器审批，不自动启动 VPN；升级/换机后因 Keystore 密钥不可迁移，需要重新输入密码。
 - 配对需要设备能访问学校 WebVPN，且路由器网关版本不低于 v1.5.0（协议 v2；`/wv/config` 返回 `policy` 与 `virtual_ip`）。协议 v1 的旧客户端/旧网关与本版不兼容，需同批升级。
 - v1.9.1 在 v1.9.0 基础上增加了 WebVPN 会话过期的自动重新登录与 TUN 重建；协议 v2、pair_hint、配对重试、帧序号与策略下发已在真实设备、真实 WebVPN 和 v1.5.0 网关上联调通过；Windows 与 Linux 客户端仍未做真实 Windows 测试。
